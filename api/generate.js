@@ -12,8 +12,9 @@ export const config = {
   maxDuration: 300
 };
 
-const IMAGE_MODEL = "gpt-image-2.5-sunburst";
-const IMAGE_QUALITY = "auto";
+const IMAGE_MODEL = "gpt-image-2.6-sunburst";
+const IMAGE_QUALITY = "high";
+const IMAGE_COMPLEXITY = "medium";
 const IMAGE_BACKGROUND = "opaque";
 const TEXT_MODEL = "gpt-4o";
 
@@ -76,6 +77,7 @@ const createImageGenerationParams = (prompt, image, stream = false, referenceIma
       action: "edit",
       model: IMAGE_MODEL,
       quality: IMAGE_QUALITY,
+      complexity: IMAGE_COMPLEXITY,
       background: IMAGE_BACKGROUND,
       size: "auto",
       ...(stream ? { partial_images: 2 } : {})
@@ -124,6 +126,7 @@ export default async function handler(req, res) {
       textModel: TEXT_MODEL,
       imageModel: IMAGE_MODEL,
       imageQuality: IMAGE_QUALITY,
+      imageComplexity: IMAGE_COMPLEXITY,
       imageBackground: IMAGE_BACKGROUND,
       styleId,
       referenceImageCount: referenceImages.length,
