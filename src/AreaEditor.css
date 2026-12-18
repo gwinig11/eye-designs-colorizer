@@ -177,6 +177,36 @@ body:has(.image-dialog[open]) {
   .edit-image canvas:hover + .edit-cursor { visibility: visible; }
 }
 
+.edit-examples,
+.edit-examples ul {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edit-examples {
+  font-size: .83rem;
+  line-height: 1.5;
+  color: #d4d4d8;
+}
+
+.edit-examples span {
+  color: #aaaab2;
+  font-size: .69rem;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.edit-examples li + li {
+  border-left: 1px solid #414145;
+  padding-left: 18px;
+}
+
 .image-dialog textarea {
   flex: 1;
   min-width: 0;
@@ -259,6 +289,15 @@ body:has(.image-dialog[open]) {
 .area-editor .edit-refine:enabled { background: #f2f2f4; color: #141414; }
 .area-editor .edit-refine:enabled:hover { background: white; }
 
+@media (max-width: 880px) {
+  .edit-examples, .edit-examples ul {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .edit-examples li + li { border: 0; padding: 0; }
+}
+
 @media (max-width: 700px) {
   .image-dialog {
     width: 100vw;
@@ -285,7 +324,13 @@ body:has(.image-dialog[open]) {
 }
 
 @media (max-width: 395px) {
+  .edit-zoom .zoom-slider { width: clamp(112px, 100vw - 202px, 140px); }
   .area-editor header:has(.edit-versions) h2 { font-size: .9rem; }
   .area-editor .edit-versions button { width: 29px; }
   .area-editor .edit-versions { font-size: .75rem; }
+}
+
+@media (max-width: 700px) and (max-height: 620px) {
+  .area-editor[open] { padding: 8px; gap: 6px; }
+  .edit-stage { min-height: 120px; }
 }

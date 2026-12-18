@@ -6,6 +6,10 @@ import ZoomSlider from './ZoomSlider';
 import './AreaEditor.css';
 
 const MAX_PREVIEWS = 6;
+const EXAMPLE_PROMPTS = [
+  'Make the carpet pattern match the original image.',
+  'Make the selected cabinets light oak.'
+];
 
 function draw(ctx, stroke) {
   const { tool, size, points } = stroke;
@@ -316,11 +320,19 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
             style={{ width: size, height: size }} />
         </div>
       </div>
+      {!preview && !reuseLast && (
+        <div className="edit-examples" role="group" aria-labelledby="example-prompts">
+          <span id="example-prompts">Example prompts</span>
+          <ul>
+            {EXAMPLE_PROMPTS.map(example => <li key={example}>{example}</li>)}
+          </ul>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {(!preview || refining) && (
         <form onSubmit={submit} className={refining ? 'edit-follow-up' : undefined}>
           <textarea rows={refining ? 1 : 2} aria-label={refining ? 'Follow-up instructions' : 'Edit instructions'}
-            placeholder={refining || reuseLast ? 'Fine-tune this area, e.g. Make it a little lighter' : 'Describe the change, e.g. Make the selected cabinets light oak'}
+            placeholder={refining || reuseLast ? 'Fine-tune this area, e.g. Make it a little lighter' : 'Describe what you’d like to change…'}
             value={instructions} disabled={busy} maxLength={2000}
             onChange={e => (refining ? setFollowUp : setPrompt)(e.target.value)}
             onKeyDown={e => {
