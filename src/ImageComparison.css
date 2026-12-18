@@ -89,18 +89,8 @@
   fill: none;
 }
 
-.magnification {
+.comparison-tools .zoom-slider {
   margin-left: auto;
-}
-
-.image-comparison .magnification button {
-  width: 36px;
-  padding: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.image-comparison .magnification button:not(:nth-child(2)) {
-  font-size: 1.1rem;
 }
 
 .compare-stage {
@@ -220,10 +210,9 @@
   .comparison-divider span { width: 34px; height: 34px; }
 }
 
-@media (max-width: 365px) {
+@media (max-width: 385px) {
   .image-comparison .modes button { padding-inline: 6px; }
   .image-comparison .modes svg { display: none; }
-  .image-comparison .magnification button { width: 30px; }
 }
 
 .result-navigation, .result-viewer button {

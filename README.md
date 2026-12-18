@@ -4,13 +4,15 @@ The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit o
 
 ## Edit a result
 
-Choose **Edit area** below a result or in Compare. Use Brush or Rectangle to mark one or more regions. Erase, Undo and Clear adjust the selection. Zoom in and use Pan for small details.
+Choose **Edit area** below a result or in Compare. Use Brush to mark one or more regions. The brush starts at 60 pixels. Erase, Undo and Clear adjust the selection. Drag the zoom slider from 1× to 4× and use Pan for small details. Double-click the slider to fit the image.
 
-Enter the change and choose **Apply edit**. You can write “Restore the lettering from the original drawing and keep the wall blue.” Each edit sends one masked request to fal with the current colorized result and the original black-and-white drawing for that batch. The same drawing stays attached across edits, even if you rotate or replace the upload. Large images may be compressed for the request.
+Enter the change and choose **Apply edit**. For example, “Make the carpet gray.” Each edit sends one masked request to fal with the current colorized result and the original black-and-white drawing for that batch. The model is instructed to match the drawing's geometry, lettering and patterns on every edit. The same drawing stays attached across edits, even if you rotate or replace the upload. Large images may be compressed for the request.
 
 For small selections, the app also sends a close-up of the corresponding part of the drawing when it fits in the request. Check lettering and fine details before keeping an edit.
 
-The browser copies only selected pixels from the response. Use **Single** to switch images or **Split view** to drag a divider across the edit. **Original** shows the uploaded drawing, **Before** shows the image just before this edit, and **After** shows the proposed change. Zoom and drag to inspect details. With the image focused, Space switches between the result and the selected reference.
+The model receives the exact highlight as a guide and a small margin to complete missed edges of the same feature. The browser only includes changes in that margin if they connect to a change inside the highlight. Erased areas stay protected. Highlight every separate part of the target and cover most of each part. If the preview includes extra changes, uncheck **Include nearby changes** to keep just the highlight. Switching between the two previews uses no extra credits.
+
+Use **Single** to switch images or **Split view** to drag a divider across the edit. **Original** shows the uploaded drawing, **Before** shows the image just before this edit, and **After** shows the proposed change. Zoom and drag to inspect details. With the image focused, Space switches between the result and the selected reference.
 
 Choose **Keep edit** to update the result and its downloads. **Compare** on an edited card also offers **Unedited**, the first colorized version. Comparing images uses no generation credits. To restore that version, reopen the editor, choose **Preview original result**, then **Keep edit**.
 

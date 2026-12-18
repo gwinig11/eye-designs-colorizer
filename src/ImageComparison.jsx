@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { comparisonVersions } from './comparison';
+import ZoomSlider from './ZoomSlider';
 import './ImageComparison.css';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -128,11 +129,7 @@ export default function ImageComparison({ slot, preview, bounds = slot.editBound
             </div>
           </div>
         )}
-        <div className="comparison-group magnification" role="group" aria-label="Magnification">
-          <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => changeZoom(zoom / 2)}>−</button>
-          <button type="button" aria-label="Fit image" onClick={() => changeZoom(1)}>{zoom}×</button>
-          <button type="button" aria-label="Zoom in" disabled={zoom === 4} onClick={() => changeZoom(zoom * 2)}>+</button>
-        </div>
+        <ZoomSlider zoom={zoom} onChange={changeZoom} />
       </div>
       <div className="compare-stage">
         <div className="comparison-sheet" ref={sheet} data-zoomed={zoom > 1} data-split={split}
@@ -182,7 +179,7 @@ export function ResultViewer({ slot, index, canNavigate, onNavigate, onClose, on
   }, []);
 
   function keyDown(event) {
-    if (!canNavigate || event.defaultPrevented) return;
+    if (!canNavigate || event.defaultPrevented || event.target.type === 'range') return;
     if (event.key === 'ArrowLeft') onNavigate(-1);
     if (event.key === 'ArrowRight') onNavigate(1);
   }

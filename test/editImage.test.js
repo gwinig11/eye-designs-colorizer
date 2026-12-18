@@ -1,6 +1,70 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binarizeMask, copySelectedPixels, prepareEditImages } from '../src/editImage.js';
+import { binarizeMask, connectedChanges, copySelectedPixels, expandSelection, prepareEditImages } from '../src/editImage.js';
+
+function maskRows(...rows) {
+  const data = new Uint8ClampedArray(rows.join('').length * 4);
+  for (const [i, value] of [...rows.join('')].entries()) {
+    if (value === '#') data.fill(255, i * 4, i * 4 + 4);
+  }
+  return { data, width: rows[0].length, height: rows.length };
+}
+
+test('requires the original drawing on the client too', async () => {
+  await assert.rejects(prepareEditImages({ src: 'result' }, undefined, {}), /original drawing/);
+});
+
+test('fills a small gap without wrapping across rows or reaching distant areas', () => {
+  const pixels = maskRows('.....', '#.#..', '.....');
+  const allowed = expandSelection(pixels.data, pixels.width, 1);
+  assert.deepEqual([...allowed], [
+    255, 0, 255, 0, 0,
+    255, 255, 255, 255, 0,
+    255, 0, 255, 0, 0
+  ]);
+  assert.equal(pixels.data[6 * 4], 0, 'the exact highlight must remain available');
+});
+
+test('stops at erased areas and honors later repainted pixels', () => {
+  const pixels = maskRows('.#....#');
+  const erased = maskRows('.##....');
+  assert.deepEqual([...expandSelection(pixels.data, 7, 2, erased.data)], [255, 255, 0, 0, 255, 255, 255]);
+  assert.equal(expandSelection(maskRows('###').data, 3, 1), null);
+});
+
+test('keeps an adjacent correction but excludes a separate change across a compression artifact', () => {
+  const pixels = maskRows('.#......');
+  const radius = 5;
+  const allowed = expandSelection(pixels.data, pixels.width, radius);
+  const original = new Uint8ClampedArray(pixels.data.length);
+  const edited = maskRows('.###.##.').data;
+  edited[4 * 4] = 3;
+  const connected = connectedChanges(original, edited, { pixels, allowed, radius });
+  assert.deepEqual([...connected], [0, 255, 255, 255, 0, 0, 0, 0]);
+});
+
+test('stops when a touching surface receives a different change', () => {
+  const pixels = maskRows('#....');
+  const radius = 4;
+  const allowed = expandSelection(pixels.data, pixels.width, radius);
+  const gray = values => new Uint8ClampedArray(values.flatMap(v => [v, v, v, 255]));
+  const original = gray([178, 174, 180, 21, 24]);
+  const edited = gray([92, 89, 100, 171, 176]);
+  const connected = connectedChanges(original, edited, { pixels, allowed, radius });
+  assert.deepEqual([...connected], [255, 255, 255, 0, 0]);
+});
+
+test('a changed background alone cannot seed an edit or bypass the margin or eraser', () => {
+  const pixels = maskRows('..#....');
+  const radius = 2;
+  const allowed = expandSelection(pixels.data, pixels.width, radius, maskRows('.#.....').data);
+  const mask = { pixels, allowed, radius };
+  const original = new Uint8ClampedArray(pixels.data.length);
+  assert.equal(connectedChanges(original, maskRows('##.####').data, mask), null);
+  assert.equal(connectedChanges(original, maskRows('..#....').data, mask), null);
+  const allChanged = connectedChanges(original, maskRows('#######').data, mask);
+  assert.deepEqual([...allChanged], [0, 0, 255, 255, 255, 0, 0]);
+});
 
 test('includes the unchanged drawing even after the colorized result has been edited', async () => {
   const drawing = 'data:image/png;base64,AA==';

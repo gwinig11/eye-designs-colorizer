@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applySelection, buildMask, prepareEditImages } from './editImage';
 import ImageComparison from './ImageComparison';
+import ZoomSlider from './ZoomSlider';
 import './AreaEditor.css';
 
 function draw(ctx, stroke) {
@@ -8,11 +9,6 @@ function draw(ctx, stroke) {
   const [first] = points;
   ctx.globalCompositeOperation = tool === 'Erase' ? 'destination-out' : 'source-over';
   ctx.fillStyle = ctx.strokeStyle = '#008aed';
-  if (tool === 'Rectangle') {
-    const last = points.at(-1);
-    ctx.fillRect(first.x, first.y, last.x - first.x, last.y - first.y);
-    return;
-  }
   ctx.beginPath();
   ctx.lineWidth = size;
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -26,9 +22,23 @@ function draw(ctx, stroke) {
   }
 }
 
+// Erasing is intentional. Keep these pixels out of the margin unless the user
+// explicitly paints them back into the final highlight.
+function erasedPixels(canvas, history) {
+  const strokes = history.filter(stroke => stroke.tool === 'Erase');
+  if (!strokes.length) return null;
+  const exclusions = document.createElement('canvas');
+  exclusions.width = canvas.width;
+  exclusions.height = canvas.height;
+  const ctx = exclusions.getContext('2d');
+  for (const stroke of strokes) draw(ctx, { ...stroke, tool: 'Brush' });
+  return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+}
+
 export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   const dialog = useRef(null);
   const stage = useRef(null);
+  const focalPoint = useRef({ x: 0.5, y: 0.5 });
   const source = useRef(null);
   const overlay = useRef(null);
   const cursor = useRef(null);
@@ -36,7 +46,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   const active = useRef(null);
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState('Brush');
-  const [size, setSize] = useState(30);
+  const [size, setSize] = useState(60);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(false);
   const [count, setCount] = useState(0);
@@ -45,6 +55,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
   const [preview, setPreview] = useState(null);
+  const previewSrc = preview?.highlightOnly ? preview.exact : preview?.src;
   const busy = Boolean(progress);
   const locked = busy || Boolean(preview);
 
@@ -56,9 +67,20 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
 
   useLayoutEffect(() => {
     const view = stage.current;
-    view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2;
-    view.scrollTop = (view.scrollHeight - view.clientHeight) / 2;
+    view.scrollLeft = view.scrollWidth * focalPoint.current.x - view.clientWidth / 2;
+    view.scrollTop = view.scrollHeight * focalPoint.current.y - view.clientHeight / 2;
   }, [zoom]);
+
+  function changeZoom(next) {
+    // Track the center of the visible area so zooming after a pan stays on that detail.
+    const view = stage.current;
+    focalPoint.current = {
+      x: (view.scrollLeft + view.clientWidth / 2) / view.scrollWidth,
+      y: (view.scrollTop + view.clientHeight / 2) / view.scrollHeight
+    };
+    if (next === 1) setPan(false);
+    setZoom(next);
+  }
 
   function initialize() {
     const { naturalWidth: width, naturalHeight: height } = source.current;
@@ -137,14 +159,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     const last = stroke.points.at(-1);
     if (p.x === last.x && p.y === last.y) return;
     const ctx = overlay.current.getContext('2d');
-    if (stroke.tool === 'Rectangle') {
-      stroke.points[1] = p;
-      redraw();
-      draw(ctx, stroke);
-    } else {
-      draw(ctx, { ...stroke, points: [last, p] });
-      stroke.points.push(p);
-    }
+    draw(ctx, { ...stroke, points: [last, p] });
+    stroke.points.push(p);
   }
 
   function finish(event) {
@@ -156,11 +172,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     }
     if (event.type === 'pointerup') {
       move(event);
-      const [from, to] = stroke.points;
-      if (stroke.tool !== 'Rectangle' ||
-          (to && Math.abs(from.x - to.x) >= 1 && Math.abs(from.y - to.y) >= 1)) {
-        history.current.push(stroke);
-      }
+      history.current.push(stroke);
     }
     active.current = null;
     redraw();
@@ -173,13 +185,14 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     setError('');
     setProgress('Editing…');
     try {
-      const mask = buildMask(overlay.current);
+      const mask = buildMask(overlay.current, erasedPixels(overlay.current, history.current));
       const images = await prepareEditImages(source.current, slot.drawingSrc, mask);
       const result = await generate({
-        ...images, mask: mask.url, prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
+        ...images, mask: mask.url, selectionGuide: mask.selectionGuide,
+        prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
       }, status => setProgress(status === 'queued' ? 'Queued…' : 'Editing…'));
-      const src = await applySelection(source.current, result, mask.pixels);
-      setPreview({ src, bounds: mask.bounds });
+      const imagesToReview = await applySelection(source.current, result, mask);
+      setPreview({ ...imagesToReview, bounds: mask.bounds });
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
     } finally {
@@ -193,22 +206,22 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       <header>
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
-          <p>{preview ? 'Compare with the original drawing or the version before this edit.' : 'Mark the area in blue, then describe the change. You can refer to the original drawing.'}</p>
+          <p>{preview ? 'Compare with the original drawing or the version before this edit.' : 'Highlight the area and describe the change. Edits follow the original drawing and can fill small gaps.'}</p>
         </div>
         <button type="button" aria-label="Close editor" disabled={busy} onClick={onClose}>✕</button>
       </header>
       {preview ? (
-        <ImageComparison slot={slot} preview={preview.src} bounds={preview.bounds} initialZoom={zoom} />
+        <ImageComparison slot={slot} preview={previewSrc} bounds={preview.bounds} initialZoom={zoom} />
       ) : (
         <div className="edit-toolbar">
           <div className="edit-group">
-            {['Brush', 'Rectangle', 'Erase'].map(name => (
+            {['Brush', 'Erase'].map(name => (
               <button key={name} disabled={busy} aria-pressed={name === tool && !pan}
                 onClick={() => { setTool(name); setPan(false); }}>{name}</button>
             ))}
           </div>
           <label>Size
-            <input type="range" min="3" max="100" value={size} disabled={busy || pan || tool === 'Rectangle'}
+            <input type="range" min="3" max="100" value={size} disabled={busy || pan}
               onChange={e => setSize(Number(e.target.value))} />
           </label>
           <div className="edit-group">
@@ -216,12 +229,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
             <button disabled={!count || busy} onClick={() => undo(true)}>Clear</button>
           </div>
           <div className="edit-group edit-zoom">
-            {!locked && zoom > 1 && (
-              <button aria-pressed={pan} onClick={() => setPan(!pan)}>Pan</button>
-            )}
-            <button aria-label="Zoom out" disabled={zoom === 1} onClick={() => { setZoom(zoom / 2); setPan(false); }}>−</button>
-            <button aria-label="Fit image" onClick={() => { setZoom(1); setPan(false); }}>{zoom}×</button>
-            <button aria-label="Zoom in" disabled={zoom === 4} onClick={() => setZoom(zoom * 2)}>+</button>
+            <button disabled={locked || zoom === 1} aria-pressed={pan} onClick={() => setPan(!pan)}>Pan</button>
+            <ZoomSlider zoom={zoom} onChange={changeZoom} />
           </div>
         </div>
       )}
@@ -233,7 +242,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
             hidden={Boolean(preview)} style={{ pointerEvents: locked ? 'none' : 'auto', cursor: pan ? 'grab' : 'crosshair' }}
             onPointerDown={start} onPointerMove={move} onPointerUp={finish}
             onPointerCancel={finish} onLostPointerCapture={finish} />
-          <span ref={cursor} className="edit-cursor" hidden={locked || pan || tool === 'Rectangle'}
+          <span ref={cursor} className="edit-cursor" hidden={locked || pan}
             style={{ width: size, height: size }} />
         </div>
       </div>
@@ -241,7 +250,14 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       {preview ? (
         <footer>
           <button onClick={() => setPreview(null)}>Back to selection</button>
-          <button className="edit-primary" onClick={() => onSave(preview.src, preview.bounds)}>Keep edit</button>
+          {preview.exact && (
+            <label className="edit-edges">
+              <input type="checkbox" checked={!preview.highlightOnly}
+                onChange={e => setPreview({ ...preview, highlightOnly: !e.target.checked })} />
+              Include nearby changes
+            </label>
+          )}
+          <button className="edit-primary" onClick={() => onSave(previewSrc, preview.bounds)}>Keep edit</button>
         </footer>
       ) : (
         <form onSubmit={submit}>

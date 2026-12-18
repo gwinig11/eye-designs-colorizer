@@ -19,22 +19,72 @@ export function binarizeMask(data, width = data.length / 4) {
   return { left: left / width, top: top / height, right: right / width, bottom: bottom / height };
 }
 
-export function buildMask(overlay) {
+// Grow one pixel at a time from all marked regions. Both the request and the
+// returned edit use the same distance limit, with no wrapping between rows.
+function grow(area, width, radius, canInclude) {
+  const queue = new Uint32Array(area.length);
+  let head = 0, tail = 0;
+  for (let i = 0; i < area.length; i++) {
+    if (area[i]) queue[tail++] = i;
+  }
+  const initial = tail;
+  function visit(i, from) {
+    if (area[i] || !canInclude(i, from)) return;
+    area[i] = 255;
+    queue[tail++] = i;
+  }
+  for (let step = 0; step < radius && head < tail; step++) {
+    const end = tail;
+    while (head < end) {
+      const i = queue[head++];
+      if (i % width) visit(i - 1, i);
+      if ((i + 1) % width) visit(i + 1, i);
+      if (i >= width) visit(i - width, i);
+      if (i + width < area.length) visit(i + width, i);
+    }
+  }
+  return tail > initial;
+}
+
+export function expandSelection(mask, width, radius, erased) {
+  const area = new Uint8Array(mask.length / 4);
+  for (let i = 0; i < area.length; i++) area[i] = mask[i * 4];
+  const added = grow(area, width, radius, i => !erased || erased[i * 4 + 3] < 128);
+  return added ? area : null;
+}
+
+export function buildMask(overlay, erased) {
   const { width, height } = overlay;
   const pixels = overlay.getContext('2d').getImageData(0, 0, width, height);
   const bounds = binarizeMask(pixels.data, width);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext('2d').putImageData(pixels, 0, 0);
-  return { pixels, bounds, url: canvas.toDataURL('image/png') };
+  const ctx = canvas.getContext('2d');
+  ctx.putImageData(pixels, 0, 0);
+  const selectionGuide = canvas.toDataURL('image/png');
+
+  // Give a rough highlight some tolerance, but keep the margin small for fine work.
+  const span = Math.max((bounds.right - bounds.left) * width, (bounds.bottom - bounds.top) * height);
+  const radius = Math.round(Math.min(Math.min(width, height) * 0.035, Math.max(6, span / 4)));
+  const allowed = expandSelection(pixels.data, width, radius, erased);
+  if (!allowed) return { pixels, bounds, url: selectionGuide };
+
+  const expanded = ctx.createImageData(width, height);
+  for (let i = 0; i < allowed.length; i++) {
+    const p = i * 4;
+    expanded.data[p] = expanded.data[p + 1] = expanded.data[p + 2] = allowed[i];
+    expanded.data[p + 3] = 255;
+  }
+  ctx.putImageData(expanded, 0, 0);
+  return { pixels, bounds, allowed, radius, selectionGuide, url: canvas.toDataURL('image/png') };
 }
 
 // Give small lettering and linework enough pixels to read without losing the full drawing.
-function drawingDetail(drawing, { left, top, right, bottom }) {
+function drawingDetail(drawing, { left, top, right, bottom }, marginX, marginY) {
   const { naturalWidth: width, naturalHeight: height } = drawing;
-  const padX = Math.max((right - left) * 0.15, 0.01);
-  const padY = Math.max((bottom - top) * 0.15, 0.01);
+  const padX = Math.max((right - left) * 0.15, 0.01, marginX);
+  const padY = Math.max((bottom - top) * 0.15, 0.01, marginY);
   const x = Math.max(0, Math.floor((left - padX) * width));
   const y = Math.max(0, Math.floor((top - padY) * height));
   const w = Math.min(width, Math.ceil((right + padX) * width)) - x;
@@ -91,9 +141,10 @@ function fitImages(source, drawing, budget) {
   throw new Error('This image and selection are too large. Try a simpler selection.');
 }
 
-export async function prepareEditImages(source, drawingSrc, { url, bounds }) {
+export async function prepareEditImages(source, drawingSrc, { url, bounds, selectionGuide = '', radius = 0 }) {
+  if (!drawingSrc) throw new Error('This edit needs the original drawing for this result.');
   // Leave room for the JSON and prompt under Vercel's request limit.
-  const budget = 4_400_000 - url.length;
+  const budget = 4_400_000 - url.length - selectionGuide.length;
   const smallArea = bounds.right - bounds.left < 0.5 && bounds.bottom - bounds.top < 0.5;
   let images = { image: source.src, originalImage: drawingSrc };
   const needsCompression = source.src.length + drawingSrc.length > budget;
@@ -104,7 +155,8 @@ export async function prepareEditImages(source, drawingSrc, { url, bounds }) {
   await drawing.decode();
   if (needsCompression) images = fitImages(source, drawing, budget);
   if (smallArea) {
-    const detail = drawingDetail(drawing, bounds);
+    // Include any missed edges in the close-up, even for a long, narrow stroke.
+    const detail = drawingDetail(drawing, bounds, radius / source.naturalWidth, radius / source.naturalHeight);
     // The full drawing takes priority over the optional close-up.
     if (images.image.length + images.originalImage.length + detail.length <= budget) {
       images.drawingDetail = detail;
@@ -113,11 +165,36 @@ export async function prepareEditImages(source, drawingSrc, { url, bounds }) {
   return images;
 }
 
+// A nearby change must connect to a real change inside the user's highlight.
+// Ignore compression noise and stop when the color change abruptly switches
+// (for example, from darkening a carpet to lightening a neighboring chair).
+export function connectedChanges(original, edited, { pixels, allowed, radius }) {
+  if (!allowed) return null;
+  const changed = new Uint8Array(allowed.length);
+  function continuesEdit(i, from = i) {
+    if (!allowed[i]) return false;
+    let magnitude = 0;
+    for (let channel = 0; channel < 3; channel++) {
+      const p = i * 4 + channel, prev = from * 4 + channel;
+      const delta = edited[p] - original[p];
+      const previousDelta = edited[prev] - original[prev];
+      if (Math.abs(delta - previousDelta) > 64) return false;
+      magnitude = Math.max(magnitude, Math.abs(delta));
+    }
+    return magnitude >= 12;
+  }
+  for (let i = 0; i < allowed.length; i++) {
+    if (pixels.data[i * 4] && continuesEdit(i)) changed[i] = 255;
+  }
+  const added = grow(changed, pixels.width, radius, continuesEdit);
+  return added ? changed : null;
+}
+
 export async function applySelection(source, generatedUrl, mask) {
   const generated = new Image();
   generated.src = generatedUrl;
   await generated.decode();
-  const { width, height } = mask;
+  const { width, height } = mask.pixels;
   if (generated.naturalWidth !== width || generated.naturalHeight !== height) {
     throw new Error('The edit changed the image size. Your result is unchanged. Try again.');
   }
@@ -129,9 +206,20 @@ export async function applySelection(source, generatedUrl, mask) {
   const original = ctx.getImageData(0, 0, width, height);
   ctx.drawImage(generated, 0, 0);
   const edited = ctx.getImageData(0, 0, width, height);
-  copySelectedPixels(original.data, edited.data, mask.data);
+  const connected = connectedChanges(original.data, edited.data, mask);
+  copySelectedPixels(original.data, edited.data, mask.pixels.data);
   ctx.putImageData(original, 0, 0);
-  return canvas.toDataURL('image/png');
+  const exact = canvas.toDataURL('image/png');
+  if (!connected) return { src: exact };
+
+  // Keep both previews from this one response so the user can narrow the edit for free.
+  const base = new Uint32Array(original.data.buffer);
+  const next = new Uint32Array(edited.data.buffer);
+  for (let i = 0; i < connected.length; i++) {
+    if (connected[i]) base[i] = next[i];
+  }
+  ctx.putImageData(original, 0, 0);
+  return { src: canvas.toDataURL('image/png'), exact };
 }
 
 // Enforce the selection locally even if the model modifies the whole frame.

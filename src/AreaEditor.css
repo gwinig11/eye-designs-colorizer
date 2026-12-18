@@ -74,9 +74,10 @@ body:has(.image-dialog[open]) {
 
 .edit-zoom {
   margin-left: auto;
+  gap: 8px;
 }
 
-.image-dialog input {
+.edit-toolbar label input {
   width: 112px;
   accent-color: #fff;
 }
@@ -199,6 +200,20 @@ body:has(.image-dialog[open]) {
   text-decoration: underline;
 }
 
+.area-editor .edit-edges {
+  cursor: pointer;
+  min-height: 36px;
+  gap: 8px;
+  color: #e4e4e7;
+}
+
+.edit-edges input {
+  width: 17px;
+  height: 17px;
+  accent-color: white;
+  cursor: pointer;
+}
+
 @media (max-width: 700px) {
   .image-dialog {
     width: 100vw;
@@ -210,10 +225,12 @@ body:has(.image-dialog[open]) {
 
   .image-dialog[open], .edit-toolbar { gap: 8px; }
   .image-dialog button { padding: 6px 9px; }
-  .image-dialog input { width: 66px; }
+  .edit-toolbar label input { width: 66px; }
   .image-dialog form { flex-direction: column; align-items: stretch; }
   .image-dialog textarea { font-size: 16px; flex: auto; }
   .image-dialog .edit-primary { padding: 9px; }
+  .area-editor footer { flex-wrap: wrap; gap: 6px; }
+  .area-editor .edit-edges { order: -1; flex-basis: 100%; justify-content: center; }
   .result-actions { flex-wrap: wrap; }
   .result-actions button { min-width: 70px; }
 }

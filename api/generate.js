@@ -48,31 +48,33 @@ function pngDimensions(url) {
   return width && height ? `${width}x${height}` : null;
 }
 
-const LOCAL_EDIT_INSTRUCTIONS = `Edit only the masked area of Image 1, the current colorized result. Match the surrounding perspective, line weight, material scale and lighting. Keep all other details and prior edits unchanged. Preserve the exact framing, proportions and dimensions. Return the complete edited Image 1.`;
+const LOCAL_EDIT_INSTRUCTIONS = `Edit only the requested feature within the masked area of Image 1, the current colorized result. Preserve all unrelated details, prior edits, colors, lighting and materials. Return the complete edited Image 1 with the same framing, proportions and dimensions.`;
 
-const DRAWING_REFERENCE_INSTRUCTIONS = `Image 2 is the original black-and-white drawing, for reference only. When the user refers to the original, the upload, or the reference, use the corresponding details from Image 2 within the selected area of Image 1. Preserve the colorization unless the user asks otherwise. Do not restore unrelated details or combine the two images.`;
+const DRAWING_REFERENCE_INSTRUCTIONS = `Always inspect Image 2, the original black-and-white drawing, for every edit, even if the user never mentions it. It is the exact source of truth for the target's shape, position, proportions, boundaries, perspective, linework and physical lettering. Match these details exactly. For patterned surfaces, follow each drawn seam, tile size, spacing and hatch direction, including alternating carpet tiles. Change only what the user explicitly requests. Keep the colorization and omit removed construction notes and dimensions. Never substitute a similar design or invent missing details.`;
 
-const DETAIL_INSTRUCTIONS = `The last reference is a magnified detail of the original drawing at the selection. When asked to restore a detail, inspect this close-up first. Copy the actual shapes or text character by character, without inventing replacements. Use the surrounding colorized image to determine scale and placement.`;
+const DETAIL_INSTRUCTIONS = `Always inspect Image 3, a close-up of the same area in Image 2. Match fine details and lettering character by character. Use the full drawing for scale and placement.`;
+
+const SELECTION_INSTRUCTIONS = `The last image is a location guide. White marks the user's exact highlight. The edit mask allows a small margin around it. Use the highlight and request to identify the target in Image 2. Complete any missed gaps and edges of that same object or surface within the mask, stopping at its actual boundaries. Leave neighboring objects, other instances and ambiguous areas untouched. Never reproduce the guide in the output.`;
 
 const isImageDataUrl = value => typeof value === 'string' &&
   /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(value);
 
-function buildSystemPrompt(mask, references) {
+function buildSystemPrompt(mask, references, selectionGuide) {
   if (!mask) return references.length
     ? `${SOURCE_INSTRUCTIONS}\n${REFERENCE_STYLE_INSTRUCTIONS}`
     : SOURCE_INSTRUCTIONS;
-  const instructions = [LOCAL_EDIT_INSTRUCTIONS];
-  if (references[0]) instructions.push(DRAWING_REFERENCE_INSTRUCTIONS);
+  const instructions = [LOCAL_EDIT_INSTRUCTIONS, DRAWING_REFERENCE_INSTRUCTIONS];
   if (references[1]) instructions.push(DETAIL_INSTRUCTIONS);
+  if (selectionGuide) instructions.push(SELECTION_INSTRUCTIONS);
   return instructions.join('\n');
 }
 
-const createEditInput = (prompt, image, references, mask) => ({
+const createEditInput = (prompt, image, references, mask, selectionGuide) => ({
   prompt: mask && references[1]
-    ? prompt + '\nThe last input image shows the relevant part of the original drawing enlarged for clarity.'
+    ? prompt + '\nImage 3 shows the relevant part of the original drawing enlarged for clarity.'
     : prompt,
-  system_prompt: buildSystemPrompt(mask, references),
-  image_urls: [image, ...references],
+  system_prompt: buildSystemPrompt(mask, references, selectionGuide),
+  image_urls: selectionGuide ? [image, ...references, selectionGuide] : [image, ...references],
   ...(mask ? { mask_url: mask } : {}),
   num_images: 1,
   limit_generations: true,
@@ -127,24 +129,31 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Missing FAL_KEY server environment variable.' });
   }
 
-  const { prompt, image, originalImage, drawingDetail, mask, styleId, requestId, stream = false } = req.body || {};
+  const { prompt, image, originalImage, drawingDetail, mask, selectionGuide, styleId, requestId, stream = false } = req.body || {};
   if (typeof prompt !== 'string' || !prompt.trim() || !isImageDataUrl(image)) {
     return res.status(400).json({ error: 'A prompt and an uploaded floorplan image are required.' });
   }
-  if (originalImage !== undefined && (!mask || !isImageDataUrl(originalImage))) {
-    return res.status(400).json({ error: 'An original drawing must be an uploaded image for a selected area.' });
-  }
-  if (drawingDetail !== undefined && (!originalImage || !isImageDataUrl(drawingDetail))) {
-    return res.status(400).json({ error: 'A close-up requires a valid original drawing and detail image.' });
+  if (mask === undefined && [originalImage, drawingDetail, selectionGuide].some(value => value !== undefined)) {
+    return res.status(400).json({ error: 'Drawing references and selection guides require a masked edit.' });
   }
 
   if (mask !== undefined) {
+    if (!isImageDataUrl(originalImage)) {
+      return res.status(400).json({ error: 'Each area edit requires its original drawing.' });
+    }
+    if (drawingDetail !== undefined && !isImageDataUrl(drawingDetail)) {
+      return res.status(400).json({ error: 'A close-up requires a valid detail image.' });
+    }
     if (typeof mask !== 'string' || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(mask)) {
       return res.status(400).json({ error: 'Select an area to edit using a PNG mask.' });
     }
     const dimensions = pngDimensions(mask);
     if (!dimensions || (/^data:image\/png;/i.test(image) && pngDimensions(image) !== dimensions)) {
       return res.status(400).json({ error: 'The mask must match the image dimensions.' });
+    }
+    if (selectionGuide !== undefined && (!isImageDataUrl(selectionGuide) ||
+        !selectionGuide.startsWith('data:image/png;base64,') || pngDimensions(selectionGuide) !== dimensions)) {
+      return res.status(400).json({ error: 'The selection guide must match the mask dimensions.' });
     }
   }
 
@@ -168,16 +177,16 @@ export default async function handler(req, res) {
   }
 
   try {
-    // Older tabs can still submit a masked edit without the drawing.
     const references = mask ? [originalImage, drawingDetail].filter(Boolean) : await loadStyleReferences(styleId);
+    const input = createEditInput(prompt, image, references, mask, selectionGuide);
     const fal = createFalClient({ credentials: apiKey });
     console.log('[generate] start', {
-      requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length, masked: Boolean(mask)
+      requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: input.image_urls.length - 1, masked: Boolean(mask)
     });
 
     let lastStatus;
     const { data } = await fal.subscribe(IMAGE_MODEL, {
-      input: createEditInput(prompt, image, references, mask),
+      input,
       headers: { 'X-Fal-Store-IO': '0' },
       pollInterval: 1500,
       timeout: 260_000,

@@ -120,26 +120,18 @@ test('reports billing failures without exposing raw provider data or retrying', 
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
-test('keeps older edit requests working without inventing a drawing reference', async t => {
+test('stops an edit without its original drawing before billing, even with a style selected', async t => {
   const calls = mockQueue(t);
   const res = await invoke({ ...body, mask: image, styleId: 'aspen-quick-ship', stream: true });
-  const [submit] = calls;
-  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
-  const input = JSON.parse(submit.body);
-  assert.equal(submit.url.pathname, '/google/nano-banana-3/edit');
-  assert.deepEqual(input.image_urls, [image]);
-  assert.equal(input.mask_url, image);
-  assert.equal(input.prompt, body.prompt);
-  assert.match(input.system_prompt, /only the masked area/);
-  assert.doesNotMatch(input.system_prompt, /Aspen|Image 2/);
-  assert.equal(input.num_images, 1);
-  assert.equal(res.events.at(-1).image, png);
+  assert.equal(res.code, 400);
+  assert.match(res.data.error, /original drawing/);
+  assert.equal(calls.length, 0);
 });
 
-test('edits the current result with the original drawing as a read-only second image', async t => {
+test('requires an exact match to the drawing even when the user only requests a color', async t => {
   const calls = mockQueue(t);
   const originalImage = 'data:image/jpeg;base64,/9j/2Q==';
-  const prompt = 'Restore the sign from the original drawing.';
+  const prompt = 'Make the carpet gray.';
   const res = await invoke({
     ...body, prompt, originalImage, mask: image, styleId: 'aspen-quick-ship', stream: true
   });
@@ -150,7 +142,10 @@ test('edits the current result with the original drawing as a read-only second i
   assert.equal(input.mask_url, image);
   assert.equal(input.prompt, prompt);
   assert.match(input.system_prompt, /masked area of Image 1/);
-  assert.match(input.system_prompt, /Image 2 is the original black-and-white drawing, for reference only/);
+  assert.match(input.system_prompt, /Always inspect Image 2, the original black-and-white drawing/);
+  assert.match(input.system_prompt, /Match these details exactly/);
+  assert.match(input.system_prompt, /tile size, spacing and hatch direction/);
+  assert.doesNotMatch(input.system_prompt, /location guide|Image 3/);
   assert.doesNotMatch(input.system_prompt, /Aspen|material\/color samples/);
   assert.equal(input.num_images, 1);
   assert.equal(res.events.at(-1).image, png);
@@ -167,7 +162,41 @@ test('includes a selection close-up after the full drawing in the same edit requ
   assert.deepEqual(input.image_urls, [image, originalImage, drawingDetail]);
   assert.equal(input.mask_url, image);
   assert.ok(input.prompt.startsWith(body.prompt));
-  assert.match(input.system_prompt, /close-up/);
+  assert.match(input.system_prompt, /Always inspect Image 3, a close-up/);
+  assert.doesNotMatch(input.system_prompt, /location guide/);
+});
+
+test('separates the exact highlight from the wider mask with or without a detail image', async t => {
+  const calls = mockQueue(t);
+  const originalImage = 'data:image/png;base64,AA==';
+  const selectionGuide = image;
+  const mask = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  for (const drawingDetail of [undefined, 'data:image/png;base64,AQ==']) {
+    const res = await invoke({ ...body, mask, originalImage, selectionGuide, drawingDetail });
+    assert.equal(res.code, 200);
+    const input = JSON.parse(calls.findLast(call => call.method === 'POST').body);
+    assert.deepEqual(input.image_urls, [image, originalImage, drawingDetail, selectionGuide].filter(Boolean));
+    assert.equal(input.mask_url, mask);
+    assert.match(input.system_prompt, /White marks the user's exact highlight/);
+    assert.match(input.system_prompt, /missed gaps and edges of that same object or surface/);
+    assert.match(input.system_prompt, /Leave neighboring objects/);
+    assert.equal(input.system_prompt.includes('close-up'), Boolean(drawingDetail));
+    assert.equal(input.prompt.includes('Image 3'), Boolean(drawingDetail));
+  }
+  assert.equal(calls.filter(call => call.method === 'POST').length, 2);
+});
+
+test('rejects invalid or misaligned selection guides before billing', async t => {
+  const calls = mockQueue(t);
+  const larger = Buffer.from(png, 'base64');
+  larger.writeUInt32BE(2, 20);
+  for (const selectionGuide of [null, '', 'https://example.org/guide.png', 'data:image/jpeg;base64,AQ==',
+    'data:image/png;base64,' + larger.toString('base64')]) {
+    const res = await invoke({ ...body, mask: image, originalImage: image, selectionGuide });
+    assert.equal(res.code, 400);
+  }
+  assert.equal((await invoke({ ...body, selectionGuide: image })).code, 400);
+  assert.equal(calls.length, 0);
 });
 
 test('rejects invalid drawing references before sending to fal', async t => {
@@ -189,7 +218,7 @@ test('rejects invalid or mismatched masks without falling back to an unmasked re
   mismatched.writeUInt32BE(2, 16);
   for (const mask of [null, '', 'https://example.org/mask.png', 'data:image/png;base64,iVBORw0KGgoA',
     'data:image/png;base64,' + mismatched.toString('base64')]) {
-    const res = await invoke({ ...body, mask, stream: true });
+    const res = await invoke({ ...body, mask, originalImage: image, stream: true });
     assert.equal(res.code, 400);
   }
   assert.equal(calls.length, 0);
