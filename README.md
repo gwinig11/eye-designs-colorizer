@@ -20,13 +20,19 @@ Choose **Keep edit** to update the result and its downloads. **Compare** on an e
 
 To continue a saved edit, choose **Edit area** and then **Refine last edit**. The editor restores that result's selection. You can adjust it with Brush and Erase before submitting. Clear the selection to start a separate edit.
 
-Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.
+Your editable session lasts until a refresh or a new batch. Download the result to keep a copy.
+
+## Airtable monitoring
+
+With Airtable configured, **Image Requests** stores the initial batch. **Image Edits** records each successful edit preview, including follow-ups, local wall color matches and previews the user discards. Comparing, keeping or restoring a version adds no rows.
+
+Each row pairs the latest user prompt with the finished image shown in the editor. It also includes the time, edit type, result number and a link to the original request when the batch logged successfully. The upload runs in the background. A failed upload can leave a prompt without an attachment, and closing the tab before logging completes can interrupt it. Large PNGs may be converted to JPEG for Airtable only. The user's download stays in PNG format.
 
 ## Local setup
 
 1. Use Node.js 22.13+ or 24 and run `npm ci`.
 2. Add `FAL_KEY` to the Git-ignored `.env.local` file. Give the key model request submit, read and cancel permissions for `google/nano-banana-3/edit`. The fal account needs API credits.
-3. Set `AIRTABLE_API_KEY` only if you need to log successful four-image batches to the Image Requests table.
+3. Set `AIRTABLE_API_KEY` to enable logging for both Image Requests and Image Edits.
 4. Run `npm run dev`. Restart the server after changing credentials.
 
 Keep both keys on the server. Never give them a `VITE_` prefix. The Vite development server runs the same API handlers used by Vercel. Set the server secrets in each Vercel environment that needs them and redeploy after changing them.

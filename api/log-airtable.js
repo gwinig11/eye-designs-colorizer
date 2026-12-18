@@ -9,6 +9,7 @@ export const config = {
 
 const AIRTABLE_BASE_ID = 'appoSB8HxwIvhIXs2';
 const AIRTABLE_TABLE_NAME = 'Image Requests';
+const AIRTABLE_EDITS_TABLE = 'Image Edits';
 const AIRTABLE_GALLERY_FIELD = 'Gallery';
 const AIRTABLE_API_BASE = `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}`;
 const AIRTABLE_CONTENT_BASE = `https://content.airtable.com/v0/${AIRTABLE_BASE_ID}`;
@@ -72,8 +73,8 @@ const getAirtableErrorMessage = async (response) => {
   return body?.error?.message || body?.error || `Airtable request failed with status ${response.status}`;
 };
 
-const createImageRequestRecord = async (token, fields = {}) => {
-  const response = await fetch(`${AIRTABLE_API_BASE}/${encodeURIComponent(AIRTABLE_TABLE_NAME)}`, {
+const createRecord = async (token, table, fields) => {
+  const response = await fetch(`${AIRTABLE_API_BASE}/${encodeURIComponent(table)}`, {
     method: 'POST',
     headers: airtableHeaders(token),
     body: JSON.stringify({
@@ -115,10 +116,10 @@ const deleteImageRequestRecord = async (token, recordId) => {
   return response.json();
 };
 
-const uploadGalleryAttachment = async ({ token, recordId, source, filename }) => {
+const uploadAttachment = async ({ token, recordId, field, source, filename }) => {
   const { contentType, base64 } = await sourceToAttachmentFile(source);
   const response = await fetch(
-    `${AIRTABLE_CONTENT_BASE}/${encodeURIComponent(recordId)}/${encodeURIComponent(AIRTABLE_GALLERY_FIELD)}/uploadAttachment`,
+    `${AIRTABLE_CONTENT_BASE}/${encodeURIComponent(recordId)}/${encodeURIComponent(field)}/uploadAttachment`,
     {
       method: 'POST',
       headers: airtableHeaders(token),
@@ -151,6 +152,32 @@ export default async function handler(req, res) {
   const { action } = req.body || {};
 
   try {
+    if (action === 'edit') {
+      const { prompt, source, resultNumber, followUp, batchId } = req.body;
+      if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
+          !Number.isInteger(resultNumber) || resultNumber < 1 || resultNumber > 4 ||
+          typeof followUp !== 'boolean' ||
+          (batchId != null && (typeof batchId !== 'string' || !/^rec[a-zA-Z0-9]{14}$/.test(batchId))) ||
+          typeof source !== 'string' || source.length > 4_300_000 ||
+          !/^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(source)) {
+        return res.status(400).json({ error: 'Invalid edit details or image.' });
+      }
+      const record = await createRecord(token, AIRTABLE_EDITS_TABLE, {
+        Prompt: prompt.trim(),
+        'Edited At': new Date().toISOString(),
+        Type: followUp ? 'Follow-up' : 'Edit',
+        'Result Number': resultNumber,
+        ...(batchId ? { 'Image Request': [batchId] } : {})
+      });
+      // Keep the prompt for diagnosis if uploading the attachment fails.
+      const ext = source.startsWith('data:image/png;') ? 'png' : 'jpg';
+      await uploadAttachment({
+        token, recordId: record.id, field: 'Result', source,
+        filename: `edited-result-${resultNumber}.${ext}`
+      });
+      return res.status(200).json({ ok: true, recordId: record.id });
+    }
+
     if (action === 'create') {
       const {
         style = '',
@@ -158,7 +185,7 @@ export default async function handler(req, res) {
         requestStartTime = '',
         requestCompletionTime = ''
       } = req.body || {};
-      const record = await createImageRequestRecord(token, {
+      const record = await createRecord(token, AIRTABLE_TABLE_NAME, {
         Style: style,
         'Special Instructions': specialInstructions,
         'Request Start Time': requestStartTime,
@@ -174,8 +201,9 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Missing Airtable record id.' });
       }
 
-      await uploadGalleryAttachment({
+      await uploadAttachment({
         token,
+        field: AIRTABLE_GALLERY_FIELD,
         recordId,
         source,
         filename

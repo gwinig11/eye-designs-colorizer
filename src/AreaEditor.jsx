@@ -42,7 +42,7 @@ function erasedPixels(canvas, history) {
   return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
 }
 
-export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
+export default function AreaEditor({ slot, index, generate, onEditComplete, onSave, onClose }) {
   const dialog = useRef(null);
   const stage = useRef(null);
   const focalPoint = useRef({ x: 0.5, y: 0.5 });
@@ -255,6 +255,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       setVersions(recent);
       setVersionIndex(recent.length - 1);
       setFollowUp('');
+      // Log the finished composite once, before the user can keep or discard it.
+      onEditComplete?.({ prompt: instructions.trim(), src, resultNumber: index + 1, followUp: Boolean(previous) });
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
     } finally {

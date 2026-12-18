@@ -5,6 +5,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import './App.css';
 import AreaEditor from './AreaEditor';
 import { savedEdit } from './editSession';
+import { logEditToAirtable, logImagesToAirtable } from './airtable';
 import { ResultViewer } from './ImageComparison';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -295,76 +296,6 @@ const imageFileToDataUrl = async (file) => {
   });
 };
 
-const createAirtableUploadQueue = (originalImage, generatedImages) => (
-  generatedImages.flatMap((generatedImage, idx) => [
-    {
-      source: originalImage,
-      filename: `original-upload-${idx + 1}.png`
-    },
-    {
-      source: generatedImage,
-      filename: `colorized-result-${idx + 1}.png`
-    }
-  ])
-);
-
-const postAirtableLogAction = async (payload) => {
-  const response = await fetch('/api/log-airtable', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(payload)
-  });
-
-  const body = await response.json().catch(() => null);
-
-  if (!response.ok) {
-    throw new Error(body?.error || `Airtable logging failed with status ${response.status}`);
-  }
-
-  return body;
-};
-
-const logImagesToAirtable = async ({
-  originalImage,
-  generatedImages,
-  style,
-  specialInstructions,
-  requestStartTime,
-  requestCompletionTime
-}) => {
-  const { recordId } = await postAirtableLogAction({
-    action: 'create',
-    style,
-    specialInstructions,
-    requestStartTime,
-    requestCompletionTime
-  });
-  const uploadQueue = createAirtableUploadQueue(originalImage, generatedImages);
-
-  try {
-    for (const attachment of uploadQueue) {
-      await postAirtableLogAction({
-        action: 'upload',
-        recordId,
-        ...attachment
-      });
-    }
-  } catch (err) {
-    await postAirtableLogAction({
-      action: 'delete',
-      recordId
-    }).catch((deleteErr) => {
-      console.error("Failed to delete incomplete Airtable record:", deleteErr);
-    });
-
-    throw err;
-  }
-
-  return recordId;
-};
-
 function App() {
   const [selectedStyleIndex, setSelectedStyleIndex] = useState(0);
   const [specialInstructions, setSpecialInstructions] = useState("");
@@ -379,6 +310,7 @@ function App() {
   const [stylePreviewIndex, setStylePreviewIndex] = useState(null);
   const [showUploadPreview, setShowUploadPreview] = useState(false);
   const fileInputRef = useRef(null);
+  const batchRecord = useRef(null);
 
   const resultImages = useMemo(
     () => resultSlots.filter((slot) => slot.src).map((slot) => slot.src),
@@ -568,6 +500,7 @@ function App() {
       (instructions ? "\n\n### **SPECIAL INSTRUCTIONS**\n" + instructions : "");
 
     setIsGenerating(true);
+    batchRecord.current = null;
     setErrorMsg("");
     setResultSlots(slots);
 
@@ -601,14 +534,17 @@ function App() {
         return;
       }
 
-      logImagesToAirtable({
+      batchRecord.current = logImagesToAirtable({
         originalImage: imagePreview,
         generatedImages: completed,
         style: style.name,
         specialInstructions: instructions,
         requestStartTime,
         requestCompletionTime: new Date().toISOString()
-      }).catch((error) => console.error("Failed to log images to Airtable:", error));
+      }).catch((error) => {
+        console.error("Failed to log images to Airtable:", error);
+        return null;
+      });
     } finally {
       setIsGenerating(false);
     }
@@ -983,6 +919,10 @@ function App() {
 
         {editIndex !== null && (
           <AreaEditor slot={resultSlots[editIndex]} index={editIndex} generate={generateVariation}
+            onEditComplete={edit => {
+              logEditToAirtable(batchRecord.current, edit)
+                .catch(error => console.error('Failed to log edit to Airtable:', error));
+            }}
             onClose={() => setEditIndex(null)}
             onSave={(src, editBounds, lastEdit) => {
               updateResultSlot(editIndex, savedEdit(resultSlots[editIndex], src, editBounds, lastEdit));
