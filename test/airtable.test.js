@@ -6,7 +6,9 @@ import { logEditToAirtable, logImagesToAirtable } from '../src/airtable.js';
 const batchId = 'rec1234567890abcd';
 const editId = 'rec9876543210abcd';
 const src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-const edit = { prompt: 'Make the wall blue.', src, resultNumber: 3, followUp: false };
+const beforeSrc = 'data:image/jpeg;base64,/9j/2Q==';
+const edit = { prompt: 'Make the wall blue.', beforeSrc, src, resultNumber: 3, followUp: false };
+const post = body => fetch('/api/log-airtable', { method: 'POST', body: JSON.stringify(body) });
 
 // Run the browser logger through the real server handler with Airtable stubbed.
 function mockAirtable(t, failUpload = false) {
@@ -40,7 +42,7 @@ test('logs the preview in a separate record linked to its batch, even while uplo
   const calls = mockAirtable(t);
   const batch = logImagesToAirtable({ originalImage: src, generatedImages: [src], style: 'Soft Neutral' });
   await logEditToAirtable(batch, edit);
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
   assert.ok(calls[0].path.endsWith('/Image Requests'));
   assert.ok(calls.slice(1, 3).every(c => c.path.endsWith('/' + batchId + '/Gallery/uploadAttachment')));
   assert.ok(calls[3].path.endsWith('/Image Edits'));
@@ -50,18 +52,24 @@ test('logs the preview in a separate record linked to its batch, even while uplo
   assert.equal(fields['Result Number'], 3);
   assert.ok(Number.isFinite(Date.parse(fields['Edited At'])));
   assert.deepEqual(fields['Image Request'], [batchId]);
-  assert.ok(calls[4].path.endsWith('/' + editId + '/Result/uploadAttachment'));
-  assert.equal(calls[4].body.file, src.split(',')[1]);
+  assert.ok(calls[4].path.endsWith('/' + editId + '/fldgK5vVbIDiyjqen/uploadAttachment'));
+  assert.equal(calls[4].body.file, beforeSrc.split(',')[1]);
+  assert.equal(calls[4].body.filename, 'before.jpg');
+  assert.ok(calls[5].path.endsWith('/' + editId + '/fldWMhjU2vCPH5C1s/uploadAttachment'));
+  assert.equal(calls[5].body.file, src.split(',')[1]);
+  assert.equal(calls[5].body.filename, 'after.png');
 });
 
 test('records a follow-up even when there is no complete batch', async t => {
   const calls = mockAirtable(t);
-  await logEditToAirtable(null, { ...edit, followUp: true, prompt: 'Lighter, please.' });
+  await logEditToAirtable(null, { ...edit, beforeSrc: src, src: beforeSrc, followUp: true, prompt: 'Lighter, please.' });
   const fields = calls[0].body.records[0].fields;
   assert.equal(fields.Type, 'Follow-up');
   assert.equal(fields.Prompt, 'Lighter, please.');
   assert.equal(fields['Image Request'], undefined);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].body.file, src.split(',')[1]);
+  assert.equal(calls[2].body.file, beforeSrc.split(',')[1]);
 });
 
 test('rejects malformed edit details before creating a record or fetching an external URL', async t => {
@@ -76,5 +84,24 @@ test('rejects malformed edit details before creating a record or fetching an ext
 test('an attachment failure leaves the prompt and original request intact', async t => {
   const calls = mockAirtable(t, true);
   await assert.rejects(logEditToAirtable(batchId, edit), /503/);
-  assert.deepEqual(calls.map(call => call.method), ['POST', 'POST']);
+  assert.deepEqual(calls.map(call => call.method), ['POST', 'POST', 'POST']);
+});
+
+test('limits uploads to the new edit row and the two image fields', async t => {
+  const calls = mockAirtable(t);
+  const { uploadKey, recordId } = await (await post({ ...edit, action: 'createEdit' })).json();
+  const data = { action: 'editImage', recordId, uploadKey, side: 'before', source: src };
+  assert.equal((await post({ ...data, recordId: batchId })).status, 403);
+  assert.equal((await post({ ...data, uploadKey: 'invalid' })).status, 403);
+  assert.equal((await post({ ...data, side: 'Gallery' })).status, 400);
+  assert.equal((await post({ ...data, source: 'https://example.com/image.png' })).status, 400);
+  assert.equal(calls.length, 1);
+});
+
+test('a previous client can still log the returned image after the field rename', async t => {
+  const calls = mockAirtable(t);
+  const res = await post({ action: 'edit', prompt: edit.prompt, followUp: true, resultNumber: 1, source: src });
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].path.endsWith('/fldWMhjU2vCPH5C1s/uploadAttachment'));
 });

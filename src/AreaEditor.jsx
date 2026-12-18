@@ -256,7 +256,10 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
       setVersionIndex(recent.length - 1);
       setFollowUp('');
       // Log the finished composite once, before the user can keep or discard it.
-      onEditComplete?.({ prompt: instructions.trim(), src, resultNumber: index + 1, followUp: Boolean(previous) });
+      onEditComplete?.({
+        prompt: instructions.trim(), beforeSrc: next.beforeSrc, src: next.src,
+        resultNumber: index + 1, followUp: Boolean(previous)
+      });
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
     } finally {

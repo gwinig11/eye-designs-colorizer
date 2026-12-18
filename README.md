@@ -26,7 +26,9 @@ Your editable session lasts until a refresh or a new batch. Download the result 
 
 With Airtable configured, **Image Requests** stores the initial batch. **Image Edits** records each successful edit preview, including follow-ups, local wall color matches and previews the user discards. Comparing, keeping or restoring a version adds no rows.
 
-Each row pairs the latest user prompt with the finished image shown in the editor. It also includes the time, edit type, result number and a link to the original request when the batch logged successfully. The upload runs in the background. A failed upload can leave a prompt without an attachment, and closing the tab before logging completes can interrupt it. Large PNGs may be converted to JPEG for Airtable only. The user's download stays in PNG format.
+Each row shows the latest user prompt alongside **Before** (the selected version used as input) and **After** (the finished preview). A follow-up uses the specific version being refined, even when the user goes back to an earlier preview. Each row also includes the time, edit type, result number and a link to the original request when the batch logged successfully.
+
+The two images upload separately in the background. A failed upload or closing the tab before logging completes can leave an attachment missing. Large PNGs may be converted to JPEG for Airtable only. The user's download stays in PNG format.
 
 ## Local setup
 

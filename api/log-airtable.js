@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
 export const config = {
   api: {
     bodyParser: {
@@ -10,6 +12,8 @@ export const config = {
 const AIRTABLE_BASE_ID = 'appoSB8HxwIvhIXs2';
 const AIRTABLE_TABLE_NAME = 'Image Requests';
 const AIRTABLE_EDITS_TABLE = 'Image Edits';
+// The former Result field keeps its ID when renamed to After.
+const EDIT_FIELDS = { before: 'fldgK5vVbIDiyjqen', after: 'fldWMhjU2vCPH5C1s' };
 const AIRTABLE_GALLERY_FIELD = 'Gallery';
 const AIRTABLE_API_BASE = `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}`;
 const AIRTABLE_CONTENT_BASE = `https://content.airtable.com/v0/${AIRTABLE_BASE_ID}`;
@@ -28,6 +32,22 @@ const airtableHeaders = (token) => ({
   Authorization: `Bearer ${token}`,
   'Content-Type': 'application/json'
 });
+
+const isRecordId = value => typeof value === 'string' && /^rec[a-zA-Z0-9]{14}$/.test(value);
+const isEditImage = value => typeof value === 'string' && value.length <= 4_300_000 &&
+  /^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(value);
+
+// Limit both uploads to the row just created, without exposing the Airtable token.
+function editUploadKey(token, recordId, expires = Date.now() + 10 * 60_000) {
+  const signature = createHmac('sha256', token).update(`image-edit:${recordId}:${expires}`).digest('hex');
+  return `${expires}.${signature}`;
+}
+
+function validUploadKey(token, recordId, key) {
+  if (typeof key !== 'string' || !/^\d{13}\.[a-f0-9]{64}$/.test(key)) return false;
+  const expires = Number(key.split('.')[0]);
+  return expires > Date.now() && timingSafeEqual(Buffer.from(key), Buffer.from(editUploadKey(token, recordId, expires)));
+}
 
 const parseDataUrl = (dataUrl) => {
   const match = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(dataUrl || '');
@@ -152,14 +172,26 @@ export default async function handler(req, res) {
   const { action } = req.body || {};
 
   try {
-    if (action === 'edit') {
+    if (action === 'editImage') {
+      const { recordId, uploadKey, side, source } = req.body;
+      if (!isRecordId(recordId) || !validUploadKey(token, recordId, uploadKey)) {
+        return res.status(403).json({ error: 'Invalid or expired edit upload.' });
+      }
+      if ((side !== 'before' && side !== 'after') || !isEditImage(source)) {
+        return res.status(400).json({ error: 'Invalid edit image.' });
+      }
+      const ext = source.startsWith('data:image/png;') ? 'png' : 'jpg';
+      await uploadAttachment({ token, recordId, field: EDIT_FIELDS[side], source, filename: `${side}.${ext}` });
+      return res.status(200).json({ ok: true, recordId });
+    }
+
+    if (action === 'createEdit' || action === 'edit') {
       const { prompt, source, resultNumber, followUp, batchId } = req.body;
       if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
           !Number.isInteger(resultNumber) || resultNumber < 1 || resultNumber > 4 ||
           typeof followUp !== 'boolean' ||
-          (batchId != null && (typeof batchId !== 'string' || !/^rec[a-zA-Z0-9]{14}$/.test(batchId))) ||
-          typeof source !== 'string' || source.length > 4_300_000 ||
-          !/^data:image\/(png|jpeg);base64,[a-zA-Z0-9+/]+=*$/.test(source)) {
+          (batchId != null && !isRecordId(batchId)) ||
+          (action === 'edit' && !isEditImage(source))) {
         return res.status(400).json({ error: 'Invalid edit details or image.' });
       }
       const record = await createRecord(token, AIRTABLE_EDITS_TABLE, {
@@ -169,10 +201,13 @@ export default async function handler(req, res) {
         'Result Number': resultNumber,
         ...(batchId ? { 'Image Request': [batchId] } : {})
       });
-      // Keep the prompt for diagnosis if uploading the attachment fails.
+      if (action === 'createEdit') {
+        return res.status(200).json({ recordId: record.id, uploadKey: editUploadKey(token, record.id) });
+      }
+      // Tabs opened before the update still send only the edited image.
       const ext = source.startsWith('data:image/png;') ? 'png' : 'jpg';
       await uploadAttachment({
-        token, recordId: record.id, field: 'Result', source,
+        token, recordId: record.id, field: EDIT_FIELDS.after, source,
         filename: `edited-result-${resultNumber}.${ext}`
       });
       return res.status(200).json({ ok: true, recordId: record.id });

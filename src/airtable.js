@@ -71,6 +71,9 @@ export const logImagesToAirtable = async ({
 // Leave room for JSON and the prompt under the hosting request limit.
 // Only compress the monitoring copy. The preview and download stay lossless.
 async function monitoringImage(src) {
+  if (typeof src !== 'string' || !/^data:image\/(png|jpeg);base64,/.test(src)) {
+    throw new Error('Invalid edit image.');
+  }
   if (src.length <= 4_300_000) return src;
   const image = new Image();
   image.src = src;
@@ -86,8 +89,18 @@ async function monitoringImage(src) {
   throw new Error('The monitoring image is too large.');
 }
 
-export async function logEditToAirtable(batchRecord, { prompt, src, resultNumber, followUp }) {
+export async function logEditToAirtable(batchRecord, { prompt, beforeSrc, src, resultNumber, followUp }) {
   // The original batch may still be uploading while the first edit finishes.
-  const [batchId, source] = await Promise.all([batchRecord, monitoringImage(src)]);
-  return postAirtableLogAction({ action: 'edit', batchId, prompt, source, resultNumber, followUp });
+  const [batchId, before, after] = await Promise.all([
+    batchRecord, monitoringImage(beforeSrc), monitoringImage(src)
+  ]);
+  const { recordId, uploadKey } = await postAirtableLogAction({
+    action: 'createEdit', batchId, prompt, resultNumber, followUp
+  });
+  // Each full-size image gets its own request and the same edit record.
+  await Promise.all([
+    postAirtableLogAction({ action: 'editImage', recordId, uploadKey, side: 'before', source: before }),
+    postAirtableLogAction({ action: 'editImage', recordId, uploadKey, side: 'after', source: after })
+  ]);
+  return recordId;
 }
