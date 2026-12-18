@@ -10,11 +10,15 @@ Enter the change and choose **Apply edit**. For example, “Make the carpet gray
 
 For small selections, the app also sends a close-up of the corresponding part of the drawing when it fits in the request. Check lettering and fine details before keeping an edit.
 
-The model receives the exact highlight as a guide and a small margin to complete missed edges of the same feature. The browser only includes changes in that margin if they connect to a change inside the highlight. Erased areas stay protected. Highlight every separate part of the target and cover most of each part. If the preview includes extra changes, uncheck **Include nearby changes** to keep just the highlight. Switching between the two previews uses no extra credits.
+Brush over most of the object you want to change. The model uses the original drawing to follow its outline and complete small missed spots automatically. Erased areas stay protected. Mark each separate object you want to change.
 
 Use **Single** to switch images or **Split view** to drag a divider across the edit. **Original** shows the uploaded drawing, **Before** shows the image just before this edit, and **After** shows the proposed change. Zoom and drag to inspect details. With the image focused, Space switches between the result and the selected reference.
 
+To fine-tune a preview, type a follow-up such as “A little lighter, with less blue” and choose **Refine** or press Cmd/Ctrl + Enter. Each refinement uses one generation. It starts from the selected **After** image and reuses the same highlight, erasures, original drawing and relevant prompt history. The arrows switch between the six most recent previews for free. **Before** shows the version used for that particular change.
+
 Choose **Keep edit** to update the result and its downloads. **Compare** on an edited card also offers **Unedited**, the first colorized version. Comparing images uses no generation credits. To restore that version, reopen the editor, choose **Preview original result**, then **Keep edit**.
+
+To continue a saved edit, choose **Edit area** and then **Refine last edit**. The editor restores that result's selection. You can adjust it with Brush and Erase before submitting. Clear the selection to start a separate edit.
 
 Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.
 

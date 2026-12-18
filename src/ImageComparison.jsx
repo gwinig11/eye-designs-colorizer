@@ -12,9 +12,12 @@ function centerOf(bounds) {
 }
 
 // Keep the coordinate system fixed on the colorized image while swapping versions.
-export default function ImageComparison({ slot, preview, bounds = slot.editBounds, initialZoom = 1 }) {
+export default function ImageComparison({ slot, preview, revision, bounds = slot.editBounds, initialZoom = 1 }) {
   const [split, setSplit] = useState(false);
-  const [version, setVersion] = useState('result');
+  // Reveal a new refinement without losing the current zoom, pan or divider.
+  const [view, setView] = useState({ id: 'result', revision });
+  const version = view.revision === revision ? view.id : 'result';
+  const setVersion = id => setView({ id, revision });
   const [reference, setReference] = useState('drawing');
   const [ratio, setRatio] = useState(1);
   const [zoom, setZoom] = useState(initialZoom);

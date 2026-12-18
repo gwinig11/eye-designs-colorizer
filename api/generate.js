@@ -54,7 +54,7 @@ const DRAWING_REFERENCE_INSTRUCTIONS = `Always inspect Image 2, the original bla
 
 const DETAIL_INSTRUCTIONS = `Always inspect Image 3, a close-up of the same area in Image 2. Match fine details and lettering character by character. Use the full drawing for scale and placement.`;
 
-const SELECTION_INSTRUCTIONS = `The last image is a location guide. White marks the user's exact highlight. The edit mask allows a small margin around it. Use the highlight and request to identify the target in Image 2. Complete any missed gaps and edges of that same object or surface within the mask, stopping at its actual boundaries. Leave neighboring objects, other instances and ambiguous areas untouched. Never reproduce the guide in the output.`;
+const SELECTION_INSTRUCTIONS = `The last image is a location guide. White marks the user's exact highlight. Use it to identify the requested object or surface in Image 2. Follow the object's actual outline, even where the brush stopped short. Complete any missed gaps and edges of that same object or surface within the mask, including small corners and strips along seams. Check the finish is continuous all the way to the object's boundaries. Leave neighboring objects, other instances and ambiguous areas untouched. Never reproduce the guide in the output.`;
 
 const isImageDataUrl = value => typeof value === 'string' &&
   /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(value);

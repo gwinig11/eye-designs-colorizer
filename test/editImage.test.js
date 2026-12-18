@@ -89,11 +89,39 @@ test('converts selection opacity to a fully opaque binary PNG pixel buffer', () 
   assert.deepEqual([...data], [0, 0, 0, 255, 255, 255, 255, 255]);
 });
 
-test('preserves every unselected pixel even when the entire model response changes', () => {
+test('automatically finishes a missed spot across a patterned seam and keeps a connected edge', () => {
+  const pixels = maskRows('.......', '.###...', '.#.#...', '.###...', '.......');
+  const allowed = expandSelection(pixels.data, pixels.width, 1);
+  const before = new Uint8ClampedArray(pixels.data.length);
+  const after = maskRows('.......', '.####.#', '.###...', '.###...', '.......').data;
+  const hole = (2 * pixels.width + 2) * 4;
+  after[hole] = 30; // A strong change in the pattern would stop ordinary edge growth.
+  copySelectedPixels(before, after, { pixels, allowed, radius: 1 });
+  assert.equal(before[hole], 30);
+  assert.equal(before[(pixels.width + 4) * 4], 255);
+  assert.equal(before[(pixels.width + 6) * 4], 0);
+  assert.equal(pixels.data[hole], 0);
+});
+
+test('leaves an intentional erasure and an open corner protected', () => {
+  const pixels = maskRows('#####', '#.#.#', '###.#', '###.#', '###.#');
+  const erased = maskRows('.....', '.#...', '.....', '.....', '.....');
+  const allowed = expandSelection(pixels.data, pixels.width, 2, erased.data);
+  const before = new Uint8ClampedArray(pixels.data.length);
+  const after = maskRows('#####', '#####', '#####', '#####', '#####').data;
+  for (let i = 0; i < after.length; i += 4) {
+    if (!pixels.data[i]) after.fill(5, i, i + 3);
+  }
+  copySelectedPixels(before, after, { pixels, allowed, radius: 2 });
+  assert.equal(before[(pixels.width + 1) * 4], 0);
+  assert.equal(before[(pixels.width + 3) * 4], 0);
+});
+
+test('preserves every unselected pixel when no completion margin is available', () => {
   const original = new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255]);
   const edited = new Uint8ClampedArray(12).fill(255);
   const mask = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255]);
-  copySelectedPixels(original, edited, mask);
+  copySelectedPixels(original, edited, { pixels: { data: mask } });
   assert.deepEqual([...original], [1, 2, 3, 255, 255, 255, 255, 255, 7, 8, 9, 255]);
 });
 
@@ -103,5 +131,5 @@ test('rejects an empty selection or a result that changes only the background', 
   outsideOnly[0] = 0;
   const mask = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]);
   assert.throws(() => binarizeMask(new Uint8ClampedArray(8)), /Select an area/);
-  assert.throws(() => copySelectedPixels(base, outsideOnly, mask), /No pixels changed/);
+  assert.throws(() => copySelectedPixels(base, outsideOnly, { pixels: { data: mask } }), /No pixels changed/);
 });

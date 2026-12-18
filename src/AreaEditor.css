@@ -190,7 +190,6 @@ body:has(.image-dialog[open]) {
 }
 
 .image-dialog .edit-reset {
-  align-self: flex-start;
   font-size: 0.8rem;
   min-height: 0;
   padding: 0;
@@ -200,19 +199,65 @@ body:has(.image-dialog[open]) {
   text-decoration: underline;
 }
 
-.area-editor .edit-edges {
-  cursor: pointer;
-  min-height: 36px;
+.edit-shortcuts,
+.edit-versions,
+.area-editor .edit-refine {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  color: #e4e4e7;
 }
 
-.edit-edges input {
-  width: 17px;
-  height: 17px;
-  accent-color: white;
-  cursor: pointer;
+.edit-shortcuts { gap: 16px; }
+
+.edit-versions {
+  margin-left: auto;
+  margin-right: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #dedee1;
 }
+
+.area-editor .edit-versions button {
+  font-size: 1.35rem;
+  line-height: 1;
+  width: 36px;
+  padding: 0;
+}
+
+.area-editor .edit-follow-up {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  background: #222;
+  border-radius: 12px;
+  border: 1px solid #454548;
+  padding: 5px;
+}
+
+.edit-follow-up:focus-within { border-color: #929299; }
+
+.area-editor .edit-follow-up textarea {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 9px;
+  line-height: 1.4;
+  field-sizing: content;
+  max-height: 6em;
+}
+
+.area-editor textarea::placeholder { color: #aaaab0; opacity: 1; }
+
+.area-editor .edit-refine {
+  justify-content: center;
+  padding-inline: 20px;
+  background: #39393e;
+  border-color: #535358;
+}
+
+.area-editor .edit-refine:enabled { background: #f2f2f4; color: #141414; }
+.area-editor .edit-refine:enabled:hover { background: white; }
 
 @media (max-width: 700px) {
   .image-dialog {
@@ -229,8 +274,18 @@ body:has(.image-dialog[open]) {
   .image-dialog form { flex-direction: column; align-items: stretch; }
   .image-dialog textarea { font-size: 16px; flex: auto; }
   .image-dialog .edit-primary { padding: 9px; }
+  .area-editor .edit-refine { padding-inline: 12px; }
+  .area-editor header:has(.edit-versions) { flex-wrap: wrap; gap: 6px; }
+  .area-editor header:has(.edit-versions) > div:first-child { display: contents; }
+  .area-editor header:has(.edit-versions) p { order: 1; width: 100%; margin: 0; }
+  .edit-versions { margin-right: 0; gap: 5px; }
   .area-editor footer { flex-wrap: wrap; gap: 6px; }
-  .area-editor .edit-edges { order: -1; flex-basis: 100%; justify-content: center; }
   .result-actions { flex-wrap: wrap; }
   .result-actions button { min-width: 70px; }
+}
+
+@media (max-width: 395px) {
+  .area-editor header:has(.edit-versions) h2 { font-size: .9rem; }
+  .area-editor .edit-versions button { width: 29px; }
+  .area-editor .edit-versions { font-size: .75rem; }
 }

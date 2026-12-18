@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applySelection, buildMask, prepareEditImages } from './editImage';
+import { editRequest } from './editSession';
 import ImageComparison from './ImageComparison';
 import ZoomSlider from './ZoomSlider';
 import './AreaEditor.css';
+
+const MAX_PREVIEWS = 6;
 
 function draw(ctx, stroke) {
   const { tool, size, points } = stroke;
@@ -54,8 +57,13 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const [preview, setPreview] = useState(null);
-  const previewSrc = preview?.highlightOnly ? preview.exact : preview?.src;
+  const [followUp, setFollowUp] = useState('');
+  const [reuseLast, setReuseLast] = useState(false);
+  const [versions, setVersions] = useState([]);
+  const [versionIndex, setVersionIndex] = useState(0);
+  const preview = versions[versionIndex];
+  const refining = Boolean(preview?.instructions);
+  const instructions = refining ? followUp : prompt;
   const busy = Boolean(progress);
   const locked = busy || Boolean(preview);
 
@@ -100,6 +108,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   function syncSelection() {
     const canvas = overlay.current;
     const last = history.current.at(-1);
+    if (!last) setReuseLast(false);
     if (last?.tool === 'Erase') {
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       let i = 3;
@@ -110,6 +119,33 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     }
     setCount(history.current.length);
     setError('');
+  }
+
+  function reuseSelection() {
+    history.current = [...slot.lastEdit.strokes];
+    setReuseLast(true);
+    redraw();
+    syncSelection();
+    dialog.current.querySelector('textarea').focus();
+  }
+
+  function selectVersion(index) {
+    setError('');
+    setVersionIndex(index);
+  }
+
+  function backToSelection() {
+    setVersions([]);
+    selectVersion(0);
+    setFollowUp('');
+  }
+
+  function keepEdit() {
+    const lastEdit = refining ? {
+      strokes: history.current.slice(),
+      instructions: preview.instructions
+    } : null;
+    onSave(preview.src, preview.bounds, lastEdit);
   }
 
   function undo(clear = false) {
@@ -181,18 +217,37 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
 
   async function submit(event) {
     event.preventDefault();
-    if (!hasArea || !prompt.trim() || locked || active.current) return;
+    if (!ready || !hasArea || !instructions.trim() || busy || active.current || (preview && !refining)) return;
     setError('');
-    setProgress('Editing…');
+    const working = refining || reuseLast ? 'Refining…' : 'Editing…';
+    setProgress(working);
     try {
+      // Keep the canvas and its source mounted for Back. Always refine the
+      // chosen preview, even while the comparison is showing the drawing.
+      let base = source.current;
+      if (refining) {
+        base = new Image();
+        base.src = preview.src;
+        await base.decode();
+      }
+      const previous = preview || (reuseLast ? slot.lastEdit : null);
+      const request = editRequest(previous?.instructions || [], instructions.trim());
       const mask = buildMask(overlay.current, erasedPixels(overlay.current, history.current));
-      const images = await prepareEditImages(source.current, slot.drawingSrc, mask);
+      const images = await prepareEditImages(base, slot.drawingSrc, mask);
+      const requestId = 'edit-' + crypto.randomUUID();
       const result = await generate({
         ...images, mask: mask.url, selectionGuide: mask.selectionGuide,
-        prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
-      }, status => setProgress(status === 'queued' ? 'Queued…' : 'Editing…'));
-      const imagesToReview = await applySelection(source.current, result, mask);
-      setPreview({ ...imagesToReview, bounds: mask.bounds });
+        prompt: request.prompt, requestId
+      }, status => setProgress(status === 'queued' ? 'Queued…' : working));
+      const src = await applySelection(base, result, mask);
+      const next = {
+        src, bounds: mask.bounds, requestId, beforeSrc: base.src, instructions: request.instructions
+      };
+      // Retain alternate takes, including when refining an earlier version.
+      const recent = [...versions, next].slice(-MAX_PREVIEWS);
+      setVersions(recent);
+      setVersionIndex(recent.length - 1);
+      setFollowUp('');
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
     } finally {
@@ -206,12 +261,24 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       <header>
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
-          <p>{preview ? 'Compare with the original drawing or the version before this edit.' : 'Highlight the area and describe the change. Edits follow the original drawing and can fill small gaps.'}</p>
+          <p>{refining || (reuseLast && !preview)
+            ? 'Each follow-up edits the same area and uses one generation.'
+            : preview ? 'Compare with the original drawing or the version before this edit.' : 'Brush over the area and describe the change.'}</p>
         </div>
+        {versions.length > 1 && (
+          <div className="edit-versions" role="group" aria-label="Edit versions">
+            <button aria-label="Previous version" disabled={busy || versionIndex === 0}
+              onClick={() => selectVersion(versionIndex - 1)}>‹</button>
+            <span aria-live="polite" title={preview.instructions.at(-1)}>{versionIndex + 1} / {versions.length}</span>
+            <button aria-label="Next version" disabled={busy || versionIndex === versions.length - 1}
+              onClick={() => selectVersion(versionIndex + 1)}>›</button>
+          </div>
+        )}
         <button type="button" aria-label="Close editor" disabled={busy} onClick={onClose}>✕</button>
       </header>
       {preview ? (
-        <ImageComparison slot={slot} preview={previewSrc} bounds={preview.bounds} initialZoom={zoom} />
+        <ImageComparison slot={{ ...slot, src: preview.beforeSrc || slot.src }} preview={preview.src}
+          revision={preview.requestId} bounds={preview.bounds} initialZoom={zoom} />
       ) : (
         <div className="edit-toolbar">
           <div className="edit-group">
@@ -247,33 +314,42 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {preview ? (
-        <footer>
-          <button onClick={() => setPreview(null)}>Back to selection</button>
-          {preview.exact && (
-            <label className="edit-edges">
-              <input type="checkbox" checked={!preview.highlightOnly}
-                onChange={e => setPreview({ ...preview, highlightOnly: !e.target.checked })} />
-              Include nearby changes
-            </label>
-          )}
-          <button className="edit-primary" onClick={() => onSave(previewSrc, preview.bounds)}>Keep edit</button>
-        </footer>
-      ) : (
-        <form onSubmit={submit}>
-          <textarea rows="2" aria-label="Edit instructions" placeholder="Describe the change, e.g. Make the selected cabinets light oak"
-            value={prompt} disabled={busy} maxLength={2000} onChange={e => setPrompt(e.target.value)} />
-          <button className="edit-primary" disabled={!ready || !hasArea || !prompt.trim() || busy}
-            aria-live="polite">
+      {(!preview || refining) && (
+        <form onSubmit={submit} className={refining ? 'edit-follow-up' : undefined}>
+          <textarea rows={refining ? 1 : 2} aria-label={refining ? 'Follow-up instructions' : 'Edit instructions'}
+            placeholder={refining || reuseLast ? 'Fine-tune this area, e.g. Make it a little lighter' : 'Describe the change, e.g. Make the selected cabinets light oak'}
+            value={instructions} disabled={busy} maxLength={2000}
+            onChange={e => (refining ? setFollowUp : setPrompt)(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.currentTarget.form.requestSubmit();
+              }
+            }} />
+          <button type="submit" className={refining ? 'edit-refine' : 'edit-primary'}
+            aria-keyshortcuts="Meta+Enter Control+Enter" title="Submit with ⌘ Enter or Ctrl Enter"
+            disabled={!ready || !hasArea || !instructions.trim() || busy} aria-live="polite">
             {busy && <span className="spinner" aria-hidden="true" />}
-            {progress || 'Apply edit'}
+            {progress || (refining || reuseLast ? 'Refine' : 'Apply edit')}
           </button>
         </form>
       )}
+      {preview && (
+        <footer>
+          <button disabled={busy} onClick={backToSelection}>Back to selection</button>
+          <button className="edit-primary" disabled={busy} onClick={keepEdit}>Keep edit</button>
+        </footer>
+      )}
       {slot.initialResultSrc && !locked && (
-        <button className="edit-reset" onClick={() => setPreview({ src: slot.initialResultSrc, bounds: null })}>
-          Preview original result
-        </button>
+        <div className="edit-shortcuts">
+          {slot.lastEdit && !count && (
+            <button disabled={!ready} onClick={reuseSelection}>Refine last edit</button>
+          )}
+          <button className="edit-reset" onClick={() => {
+            setError('');
+            setVersions([{ src: slot.initialResultSrc, bounds: null }]);
+          }}>Preview original result</button>
+        </div>
       )}
     </dialog>
   );

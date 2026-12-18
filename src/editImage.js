@@ -165,7 +165,27 @@ export async function prepareEditImages(source, drawingSrc, { url, bounds, selec
   return images;
 }
 
-// A nearby change must connect to a real change inside the user's highlight.
+// A tiny hole surrounded by brush strokes can contain a seam or pattern
+// that looks different from its neighbors. Trust the model there. Flood from
+// outside the margin, the page boundary and erased areas to exclude open space.
+function findMissedSpots(pixels, allowed) {
+  const { data, width } = pixels;
+  const open = new Uint8Array(allowed.length);
+  for (let i = 0; i < allowed.length; i++) {
+    if (data[i * 4] || !allowed[i]) continue;
+    if (i % width === 0 || (i + 1) % width === 0 ||
+        !allowed[i - 1] || !allowed[i + 1] || !allowed[i - width] || !allowed[i + width]) {
+      open[i] = 255;
+    }
+  }
+  grow(open, width, Infinity, i => allowed[i] && !data[i * 4]);
+  for (let i = 0; i < allowed.length; i++) {
+    open[i] = allowed[i] && !data[i * 4] && !open[i] ? 255 : 0;
+  }
+  return open;
+}
+
+// An exterior change must connect to a real change inside the user's highlight.
 // Ignore compression noise and stop when the color change abruptly switches
 // (for example, from darkening a carpet to lightening a neighboring chair).
 export function connectedChanges(original, edited, { pixels, allowed, radius }) {
@@ -206,29 +226,20 @@ export async function applySelection(source, generatedUrl, mask) {
   const original = ctx.getImageData(0, 0, width, height);
   ctx.drawImage(generated, 0, 0);
   const edited = ctx.getImageData(0, 0, width, height);
-  const connected = connectedChanges(original.data, edited.data, mask);
-  copySelectedPixels(original.data, edited.data, mask.pixels.data);
+  copySelectedPixels(original.data, edited.data, mask);
   ctx.putImageData(original, 0, 0);
-  const exact = canvas.toDataURL('image/png');
-  if (!connected) return { src: exact };
-
-  // Keep both previews from this one response so the user can narrow the edit for free.
-  const base = new Uint32Array(original.data.buffer);
-  const next = new Uint32Array(edited.data.buffer);
-  for (let i = 0; i < connected.length; i++) {
-    if (connected[i]) base[i] = next[i];
-  }
-  ctx.putImageData(original, 0, 0);
-  return { src: canvas.toDataURL('image/png'), exact };
+  return canvas.toDataURL('image/png');
 }
 
 // Enforce the selection locally even if the model modifies the whole frame.
 export function copySelectedPixels(original, edited, mask) {
+  const connected = connectedChanges(original, edited, mask);
+  const gaps = mask.allowed && findMissedSpots(mask.pixels, mask.allowed);
   const base = new Uint32Array(original.buffer, original.byteOffset, original.length / 4);
   const next = new Uint32Array(edited.buffer, edited.byteOffset, edited.length / 4);
   let changed = false;
   for (let i = 0; i < base.length; i++) {
-    if (mask[i * 4] === 255 && base[i] !== next[i]) {
+    if ((mask.pixels.data[i * 4] || connected?.[i] || gaps?.[i]) && base[i] !== next[i]) {
       base[i] = next[i];
       changed = true;
     }

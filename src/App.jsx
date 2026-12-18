@@ -4,6 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import './App.css';
 import AreaEditor from './AreaEditor';
+import { savedEdit } from './editSession';
 import { ResultViewer } from './ImageComparison';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -983,10 +984,8 @@ function App() {
         {editIndex !== null && (
           <AreaEditor slot={resultSlots[editIndex]} index={editIndex} generate={generateVariation}
             onClose={() => setEditIndex(null)}
-            onSave={(src, editBounds) => {
-              const slot = resultSlots[editIndex];
-              const initialResult = slot.initialResultSrc || slot.src;
-              updateResultSlot(editIndex, { src, editBounds, initialResultSrc: initialResult === src ? null : initialResult });
+            onSave={(src, editBounds, lastEdit) => {
+              updateResultSlot(editIndex, savedEdit(resultSlots[editIndex], src, editBounds, lastEdit));
               setEditIndex(null);
             }}
           />
