@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { applySelection, buildMask, prepareEditImages } from './editImage';
+import { applySelection, buildMask, prepareEditImages, tryWallColor } from './editImage';
 import { editRequest } from './editSession';
 import ImageComparison from './ImageComparison';
 import ZoomSlider from './ZoomSlider';
@@ -233,13 +233,16 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       const previous = preview || (reuseLast ? slot.lastEdit : null);
       const request = editRequest(previous?.instructions || [], instructions.trim());
       const mask = buildMask(overlay.current, erasedPixels(overlay.current, history.current));
-      const images = await prepareEditImages(base, slot.drawingSrc, mask);
       const requestId = 'edit-' + crypto.randomUUID();
-      const result = await generate({
-        ...images, mask: mask.url, selectionGuide: mask.selectionGuide,
-        prompt: request.prompt, requestId
-      }, status => setProgress(status === 'queued' ? 'Queued…' : working));
-      const src = await applySelection(base, result, mask);
+      let src = await tryWallColor(base, slot.drawingSrc, mask, instructions.trim());
+      if (!src) {
+        const images = await prepareEditImages(base, slot.drawingSrc, mask);
+        const result = await generate({
+          ...images, mask: mask.url, selectionGuide: mask.selectionGuide,
+          prompt: request.prompt, requestId
+        }, status => setProgress(status === 'queued' ? 'Queued…' : working));
+        src = await applySelection(base, result, mask);
+      }
       const next = {
         src, bounds: mask.bounds, requestId, beforeSrc: base.src, instructions: request.instructions
       };
@@ -262,7 +265,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
           <p>{refining || (reuseLast && !preview)
-            ? 'Each follow-up edits the same area and uses one generation.'
+            ? 'Each follow-up edits the same area and uses up to one generation.'
             : preview ? 'Compare with the original drawing or the version before this edit.' : 'Brush over the area and describe the change.'}</p>
         </div>
         {versions.length > 1 && (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binarizeMask, connectedChanges, copySelectedPixels, expandSelection, prepareEditImages } from '../src/editImage.js';
+import { binarizeMask, connectedChanges, copySelectedPixels, expandSelection, matchDrawingColor, prepareEditImages } from '../src/editImage.js';
 
 function maskRows(...rows) {
   const data = new Uint8ClampedArray(rows.join('').length * 4);
@@ -132,4 +132,61 @@ test('rejects an empty selection or a result that changes only the background', 
   const mask = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255]);
   assert.throws(() => binarizeMask(new Uint8ClampedArray(8)), /Select an area/);
   assert.throws(() => copySelectedPixels(base, outsideOnly, { pixels: { data: mask } }), /No pixels changed/);
+});
+
+test('matches a tinted drawing without copying its white floor, chair, or lettering', () => {
+  const pixels = maskRows(...Array(12).fill('##########..'));
+  const erased = maskRows(...Array(12).fill('...........#'));
+  const allowed = expandSelection(pixels.data, 12, 2, erased.data);
+  const before = new Uint8ClampedArray(pixels.data.length);
+  const drawing = new Uint8ClampedArray(before.length);
+  const expected = new Uint8ClampedArray(before.length);
+  for (let i = 0; i < 144; i++) {
+    const x = i % 12;
+    const wall = x >= 3 && i !== 77;
+    const shade = i < 48 ? -3 : 0;
+    const base = wall ? [119 + shade, 132 + shade, 120 + shade] :
+      i === 77 ? [25, 25, 25] : x === 2 ? [131, 149, 138] : [202, 200, 190];
+    before.set([...base, 255], i * 4);
+    drawing.set(wall ? [162, 190, 199, 255] : [255, 255, 255, 255], i * 4);
+    const color = wall && x !== 11 ? [162 + shade, 190 + shade, 199 + shade] : base;
+    expected.set([...color, 255], i * 4);
+  }
+  const mask = { pixels, allowed, radius: 2 };
+  const prompt = 'Make the wall be the same color as the original';
+  const untouched = before.slice();
+  for (const other of ['Make the wall a different color from the original', 'Match the carpet color to the original',
+    'Match the wall color to the original and remove the sign', 'Do not match the wall color to the original']) {
+    assert.equal(matchDrawingColor(before, drawing, mask, other), false);
+  }
+  assert.equal(matchDrawingColor(before, drawing.map(() => 255), mask, prompt), false);
+  assert.deepEqual(before, untouched);
+  for (const request of [prompt, 'Make this wall match the original color.', 'Restore the original wall color',
+    'Please match the color of this wall to the uploaded drawing.']) {
+    const result = before.slice();
+    assert.equal(matchDrawingColor(result, drawing, mask, request), true, request);
+    assert.deepEqual(result, expected);
+    assert.throws(() => matchDrawingColor(result, drawing, mask, request), /already matches/);
+  }
+});
+
+test('fills small hatch gaps without tinting isolated specks or an ambiguous selection', () => {
+  const pixels = maskRows(...Array(10).fill('############'));
+  const mask = { pixels };
+  const prompt = 'Match the wall colour to the original drawing.';
+  const base = new Uint8ClampedArray(pixels.data.length);
+  const drawing = pixels.data.slice();
+  for (let i = 0; i < 120; i++) {
+    base.set([118, 130, 118, 255], i * 4);
+    if (i % 12 < 8 || i === 59) drawing.set([162, 190, 199, 255], i * 4);
+  }
+  const mixed = drawing.slice();
+  for (let i = 0; i < 60; i++) mixed.set([212, 120, 50, 255], i * 4);
+  assert.equal(matchDrawingColor(base, mixed, mask, prompt), false);
+  for (let y = 0; y < 10; y++) drawing.set([185, 185, 185, 255], (y * 12 + 10) * 4);
+  drawing.fill(255, 52 * 4, 53 * 4);
+  assert.equal(matchDrawingColor(base, drawing, mask, prompt), true);
+  assert.deepEqual([...base.slice(52 * 4, 53 * 4)], [162, 190, 199, 255]);
+  assert.deepEqual([...base.slice(58 * 4, 59 * 4)], [118, 130, 118, 255]);
+  assert.deepEqual([...base.slice(59 * 4, 60 * 4)], [118, 130, 118, 255]);
 });

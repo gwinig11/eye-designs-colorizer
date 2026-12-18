@@ -142,7 +142,10 @@ test('requires an exact match to the drawing even when the user only requests a 
   assert.equal(input.mask_url, image);
   assert.equal(input.prompt, prompt);
   assert.match(input.system_prompt, /masked area of Image 1/);
-  assert.match(input.system_prompt, /Always inspect Image 2, the original black-and-white drawing/);
+  assert.match(input.system_prompt, /Always inspect Image 2, the original drawing/);
+  assert.match(input.system_prompt, /visible hue/);
+  assert.match(input.system_prompt, /Never paste/);
+  assert.doesNotMatch(input.system_prompt, /black-and-white drawing/);
   assert.match(input.system_prompt, /Match these details exactly/);
   assert.match(input.system_prompt, /tile size, spacing and hatch direction/);
   assert.doesNotMatch(input.system_prompt, /location guide|Image 3/);

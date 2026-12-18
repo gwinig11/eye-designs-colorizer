@@ -1,3 +1,5 @@
+import { wallColors, wantsWallColor } from './wallColor.js';
+
 // The translucent overlay is for display only. Submit a strictly black/white mask.
 export function binarizeMask(data, width = data.length / 4) {
   const height = data.length / 4 / width;
@@ -208,6 +210,53 @@ export function connectedChanges(original, edited, { pixels, allowed, radius }) 
   }
   const added = grow(changed, pixels.width, radius, continuesEdit);
   return added ? changed : null;
+}
+
+export function matchDrawingColor(base, drawing, { pixels, allowed, radius }, prompt) {
+  if (!wantsWallColor(prompt)) return false;
+  const match = wallColors(base, drawing, pixels);
+  if (!match) return false;
+  const { area, matches, paint, delta } = match;
+  if (delta.every(v => Math.abs(v) < 2)) throw new Error('The wall already matches the original color.');
+  if (allowed) grow(area, pixels.width, radius, i => allowed[i] && matches(i));
+  // Bridge hairline gaps in the hatching only on the same paint within the brush.
+  const { width } = pixels;
+  grow(area, width, 1, i => pixels.data[i * 4] && paint(i) && (
+    (i % width && (i + 1) % width && area[i - 1] && area[i + 1]) ||
+    (area[i - width] && area[i + width])
+  ));
+  // Shift the existing color so shading and fine texture survive.
+  for (let i = 0; i < area.length; i++) {
+    if (!area[i]) continue;
+    for (let c = 0; c < 3; c++) base[i * 4 + c] += delta[c];
+  }
+  return true;
+}
+
+export async function tryWallColor(source, drawingSrc, mask, prompt) {
+  if (!drawingSrc || !wantsWallColor(prompt)) return null;
+  const { width, height } = mask.pixels;
+  const drawing = new Image();
+  drawing.src = drawingSrc;
+  await drawing.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0);
+  const base = ctx.getImageData(0, 0, width, height);
+  // Sample the apparent fill of fine CAD hatching rather than individual ink lines.
+  const scale = Math.min(1, 600 / Math.min(width, height));
+  const w = Math.round(width * scale), h = Math.round(height * scale);
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(drawing, 0, 0, w, h);
+  if (scale < 1) ctx.drawImage(canvas, 0, 0, w, h, 0, 0, width, height);
+  const reference = ctx.getImageData(0, 0, width, height);
+  if (!matchDrawingColor(base.data, reference.data, mask, prompt)) return null;
+  ctx.putImageData(base, 0, 0);
+  return canvas.toDataURL('image/png');
 }
 
 export async function applySelection(source, generatedUrl, mask) {
