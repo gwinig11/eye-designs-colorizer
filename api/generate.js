@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import { createFalClient } from '@fal-ai/client';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -12,11 +12,10 @@ export const config = {
   maxDuration: 300
 };
 
-const IMAGE_MODEL = "gpt-image-2.6-sunburst";
-const IMAGE_QUALITY = "high";
-const IMAGE_COMPLEXITY = "medium";
-const IMAGE_BACKGROUND = "opaque";
-const TEXT_MODEL = "gpt-4o";
+const IMAGE_MODEL = 'google/nano-banana-3/edit';
+const RESOLUTION = '2K';
+
+const SOURCE_INSTRUCTIONS = `Edit the first image in place. Preserve its exact projection, camera, crop, margins, linework, physical signs and title block. A flat 2D plan must stay flat with no new wall faces, bevels or perspective. A 3D view must retain its original depth and geometry. Return one opaque colorized image on a white page.`;
 
 const REFERENCE_STYLE_INSTRUCTIONS = `Perform a surface colorization of Image 1 only. Image 1 is the original black-and-white drawing and the sole authority for all scene content. Images 2 and 3 are material/color samples only, never scene or object templates.
 SOURCE PRESERVATION TAKES PRIORITY OVER STYLE MATCHING AND ANY CONFLICTING PROMPT DETAIL:
@@ -26,7 +25,7 @@ SOURCE PRESERVATION TAKES PRIORITY OVER STYLE MATCHING AND ANY CONFLICTING PROMP
 - The only permitted content removal is overlaid architectural plan annotations, such as room labels, dimensions, material notes, and construction notes. This cleanup exception NEVER applies to physical signage, branding, object labels, posters, artwork, or the logo/title block. If unsure whether text is a plan annotation or a physical sign, preserve it.
 REFERENCE USE IS LIMITED TO palette, material color, subtle surface grain, and finish on surfaces that already exist in Image 1, within their exact original outlines and following the written Aspen material rules. Never copy reference objects, product arrangements, eyewear, posters, people, shelving, cabinet fronts, handles, plants, rugs, lights, wallpaper motifs, scenery, or their placement. Material transfer must not introduce their silhouettes, edges, seams, or structural details. The only permitted new seams are the explicitly requested flat wood-board finish inside existing feature-wall faces.
 When a reference detail would change an original object or line, omit that detail and use a simple color fill. Preserve the original drawing even if the style match is less exact.
-Pass these restrictions explicitly to the image_generation tool. Return only Image 1 with the permitted surface colors/finishes; never recreate a reference scene or combine scenes.`;
+Return only the colorized original Image 1 with its original composition, white page, and intact title block. Never recreate a reference scene or combine scenes.`;
 
 const loadStyleReferences = async (styleId) => {
   if (styleId !== 'aspen-quick-ship') return [];
@@ -37,64 +36,55 @@ const loadStyleReferences = async (styleId) => {
   }));
 };
 
-const nowMs = () => Date.now();
-
 const timestamp = () => new Date().toISOString();
 
-const estimateBase64Bytes = (dataUrl = "") => {
-  const base64 = dataUrl.includes(",") ? dataUrl.split(",").pop() : dataUrl;
-  return Math.round((base64.length * 3) / 4);
-};
-
-const createImageGenerationParams = (prompt, image, stream = false, referenceImages = []) => ({
-  model: TEXT_MODEL,
-  ...(referenceImages.length ? { instructions: REFERENCE_STYLE_INSTRUCTIONS } : {}),
-  input: [
-    {
-      role: "user",
-      content: [
-        { type: "input_text", text: `${prompt}\n\nCRITICAL REQUIREMENT: You MUST use the image_generation tool to output the requested image. Do not return text.` },
-        ...(referenceImages.length ? [{
-          type: "input_text",
-          text: "IMAGE 1 — ORIGINAL BLACK-AND-WHITE SOURCE TO COLORIZE. This image alone determines every object, line, physical sign, and spatial arrangement. Lock its scene contents and geometry; only the specified surface colors/finishes and removal of overlaid plan annotations are allowed. Physical signs, branding, artwork, and the logo/title block must remain exactly as supplied."
-        }] : []),
-        { type: "input_image", image_url: image },
-        ...referenceImages.flatMap((referenceImage, index) => [
-          { type: "input_text", text: `IMAGE ${index + 2} — ASPEN COLOR/MATERIAL SAMPLE ONLY. Ignore its objects, layout, text, and decorative details. Do not copy or substitute anything from this scene into Image 1:` },
-          { type: "input_image", image_url: referenceImage }
-        ]),
-        ...(referenceImages.length ? [{
-          type: "input_text",
-          text: "FINAL SOURCE CHECK: Compare the output against Image 1, never against the references. Every original object, architectural line, opening, physical sign, logo, and graphic must remain in its original location and form. Check signs character by character: their wording, spelling, letterforms, and placement must match Image 1, with no substituted or invented text. Only overlaid plan annotations may be removed; physical signage and the entire title block are exempt from cleanup. Remove any imported reference content and restore any altered original detail before returning. If a finish cannot be applied without changing source detail, simplify or omit the finish. Output only the colorized original Image 1 with its original composition, white page, and intact title block."
-        }] : [])
-      ]
-    }
-  ],
-  stream,
-  tools: [
-    {
-      type: "image_generation",
-      action: "edit",
-      model: IMAGE_MODEL,
-      quality: IMAGE_QUALITY,
-      complexity: IMAGE_COMPLEXITY,
-      background: IMAGE_BACKGROUND,
-      size: "auto",
-      ...(stream ? { partial_images: 2 } : {})
-    }
-  ],
-  tool_choice: { type: "image_generation" }
+const createEditInput = (prompt, image, references) => ({
+  prompt,
+  system_prompt: references.length
+    ? `${SOURCE_INSTRUCTIONS}\n${REFERENCE_STYLE_INSTRUCTIONS}`
+    : SOURCE_INSTRUCTIONS,
+  image_urls: [image, ...references],
+  num_images: 1,
+  limit_generations: true,
+  aspect_ratio: 'auto',
+  resolution: RESOLUTION,
+  output_format: 'png',
+  background: 'opaque',
+  // Keep the image in the response instead of requiring public CDN URLs.
+  sync_mode: true
 });
 
-const getFirstGeneratedImage = (response) => (
-  (response.output || [])
-    .filter((output) => output.type === "image_generation_call")
-    .map((output) => output.result)
-    .find(Boolean)
-);
+const pngBase64 = (dataUrl) => {
+  const prefix = 'data:image/png;base64,';
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix + 'iVBORw0KGgo')) {
+    throw Object.assign(new Error('Missing PNG'), { status: 502 });
+  }
+  return dataUrl.slice(prefix.length);
+};
 
-const writeStreamEvent = (res, event) => {
-  res.write(`${JSON.stringify(event)}\n`);
+// Provider errors may echo input images or instructions. Only expose safe messages.
+const generationError = (err) => {
+  const detail = err.body?.detail ?? err.body?.message ?? '';
+  const reason = Array.isArray(detail) ? detail[0]?.msg : detail;
+  if (err.status === 402 || (err.status === 403 && /balance|credit|billing/i.test(reason))) {
+    return { status: 402, error: 'The fal.ai account needs more API credits.' };
+  }
+  if (err.status === 401 || err.status === 403) {
+    return { status: err.status, error: 'Check the fal.ai API key and its access to Nano Banana 3 Edit.' };
+  }
+  if (err.status === 413) {
+    return { status: 413, error: 'The floorplan is too large. Try a smaller image.' };
+  }
+  if (err.status === 400 || err.status === 422) {
+    return { status: err.status, error: 'Nano Banana 3 could not process this image. Check the floorplan and instructions.' };
+  }
+  if (err.status === 429) {
+    return { status: 429, error: 'The fal.ai request limit was reached. Please try again shortly.' };
+  }
+  if (err.status === 504 || err.name === 'TimeoutError' || /timed out/i.test(err.message)) {
+    return { status: 504, error: 'Colorization timed out. Please try again.' };
+  }
+  return { status: 502, error: 'Nano Banana 3 did not return a usable image. Please try again.' };
 };
 
 export default async function handler(req, res) {
@@ -102,172 +92,84 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
 
-  const apiKey = process.env.OPENAI_API_KEY || process.env.VITE_OPENAI_API_KEY;
-
+  const apiKey = process.env.FAL_KEY?.trim();
   if (!apiKey || apiKey === 'undefined' || apiKey === 'null') {
-    return res.status(500).json({ error: 'Missing OPENAI_API_KEY server environment variable.' });
+    return res.status(500).json({ error: 'Missing FAL_KEY server environment variable.' });
   }
 
-  const { prompt, image, styleId, requestId, stream: shouldStream = false } = req.body || {};
-  const generationRequestId = requestId || `gen_${nowMs()}_${Math.random().toString(36).slice(2, 8)}`;
-  const startedAt = nowMs();
-  let streamStarted = false;
+  const { prompt, image, styleId, requestId, stream = false } = req.body || {};
+  if (typeof prompt !== 'string' || !prompt.trim() ||
+      typeof image !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(image)) {
+    return res.status(400).json({ error: 'A prompt and an uploaded floorplan image are required.' });
+  }
 
-  if (!prompt || !image) {
-    return res.status(400).json({ error: 'Missing prompt or image.' });
+  const id = typeof requestId === 'string' && /^[\w-]{1,100}$/.test(requestId)
+    ? requestId : crypto.randomUUID();
+  const startedAt = Date.now();
+  let responseId;
+  const send = (type, fields = {}) => {
+    if (stream && !res.destroyed) {
+      res.write(JSON.stringify({ type, requestId: id, ...fields }) + '\n');
+    }
+  };
+
+  res.setHeader('Cache-Control', 'no-store, no-transform');
+  if (stream) {
+    res.status(200);
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    send('started', { startedAt: timestamp() });
   }
 
   try {
-    const referenceImages = await loadStyleReferences(styleId);
-
+    const references = await loadStyleReferences(styleId);
+    const fal = createFalClient({ credentials: apiKey });
     console.log('[generate] start', {
-      requestId: generationRequestId,
-      timestamp: timestamp(),
-      textModel: TEXT_MODEL,
-      imageModel: IMAGE_MODEL,
-      imageQuality: IMAGE_QUALITY,
-      imageComplexity: IMAGE_COMPLEXITY,
-      imageBackground: IMAGE_BACKGROUND,
-      styleId,
-      referenceImageCount: referenceImages.length,
-      stream: Boolean(shouldStream),
-      promptChars: prompt.length,
-      inputImageApproxBytes: estimateBase64Bytes(image)
+      requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length
     });
 
-    const openai = new OpenAI({ apiKey, maxRetries: 0 });
-
-    if (shouldStream) {
-      res.status(200);
-      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
-      res.setHeader('X-Accel-Buffering', 'no');
-      res.flushHeaders?.();
-      streamStarted = true;
-
-      writeStreamEvent(res, {
-        type: 'started',
-        requestId: generationRequestId,
-        startedAt: timestamp()
-      });
-
-      let completedResponse = null;
-      const openaiStream = await openai.responses.create(createImageGenerationParams(prompt, image, true, referenceImages));
-
-      for await (const event of openaiStream) {
-        if (event.type === "response.image_generation_call.partial_image") {
-          writeStreamEvent(res, {
-            type: 'partial',
-            requestId: generationRequestId,
-            partialImageIndex: event.partial_image_index,
-            image: event.partial_image_b64,
-            receivedAt: timestamp()
-          });
-        } else if (event.type === "response.completed") {
-          completedResponse = event.response;
-        }
+    let lastStatus;
+    const { data } = await fal.subscribe(IMAGE_MODEL, {
+      input: createEditInput(prompt, image, references),
+      headers: { 'X-Fal-Store-IO': '0' },
+      pollInterval: 1500,
+      timeout: 260_000,
+      startTimeout: 120,
+      onEnqueue(falId) {
+        responseId = falId;
+      },
+      onQueueUpdate({ status }) {
+        if (status === lastStatus) return;
+        lastStatus = status;
+        if (status === 'IN_QUEUE') send('queued');
+        if (status === 'IN_PROGRESS') send('generating');
       }
-
-      const openaiDurationMs = nowMs() - startedAt;
-      const imageData = getFirstGeneratedImage(completedResponse || {});
-
-      if (!imageData) {
-        console.error('[generate] no streamed image data', {
-          requestId: generationRequestId,
-          responseId: completedResponse?.id,
-          timestamp: timestamp(),
-          durationMs: openaiDurationMs,
-          outputTypes: (completedResponse?.output || []).map((output) => output.type)
-        });
-        writeStreamEvent(res, {
-          type: 'error',
-          error: 'OpenAI returned no generated image.',
-          requestId: generationRequestId,
-          responseId: completedResponse?.id,
-          durationMs: openaiDurationMs
-        });
-        return res.end();
-      }
-
-      console.log('[generate] stream complete', {
-        requestId: generationRequestId,
-        responseId: completedResponse.id,
-        timestamp: timestamp(),
-        durationMs: openaiDurationMs,
-        outputTypes: (completedResponse.output || []).map((output) => output.type),
-        outputImageApproxBytes: estimateBase64Bytes(imageData)
-      });
-
-      writeStreamEvent(res, {
-        type: 'completed',
-        image: imageData,
-        requestId: generationRequestId,
-        responseId: completedResponse.id,
-        completedAt: timestamp(),
-        durationMs: openaiDurationMs
-      });
-      return res.end();
-    }
-
-    const response = await openai.responses.create(createImageGenerationParams(prompt, image, false, referenceImages));
-
-    const openaiDurationMs = nowMs() - startedAt;
-
-    const imageData = getFirstGeneratedImage(response);
-
-    if (!imageData) {
-      console.error('[generate] no image data', {
-        requestId: generationRequestId,
-        responseId: response.id,
-        timestamp: timestamp(),
-        durationMs: openaiDurationMs,
-        outputTypes: (response.output || []).map((output) => output.type)
-      });
-      return res.status(502).json({ error: 'OpenAI returned no generated image.', requestId: generationRequestId, responseId: response.id });
-    }
-
-    console.log('[generate] complete', {
-      requestId: generationRequestId,
-      responseId: response.id,
-      timestamp: timestamp(),
-      durationMs: openaiDurationMs,
-      outputTypes: (response.output || []).map((output) => output.type),
-      outputImageApproxBytes: estimateBase64Bytes(imageData)
     });
 
-    return res.status(200).json({
-      image: imageData,
-      requestId: generationRequestId,
-      responseId: response.id,
+    const result = {
+      image: pngBase64(data?.images?.[0]?.url),
+      requestId: id,
+      responseId,
       completedAt: timestamp(),
-      durationMs: openaiDurationMs
+      durationMs: Date.now() - startedAt
+    };
+    console.log('[generate] complete', {
+      requestId: id, responseId, durationMs: result.durationMs
     });
+
+    if (!stream) return res.status(200).json(result);
+    send('completed', result);
   } catch (err) {
-    const status = err.status || 500;
-    const message = err.error?.message || err.message || 'OpenAI generation failed.';
-    const durationMs = nowMs() - startedAt;
-
-    console.error('[generate] failed', {
-      requestId: generationRequestId,
-      timestamp: timestamp(),
-      status,
-      message,
-      type: err.error?.type,
-      code: err.error?.code,
-      durationMs
-    });
-
-    if (streamStarted) {
-      writeStreamEvent(res, {
-        type: 'error',
-        error: message,
-        status,
-        requestId: generationRequestId,
-        durationMs
-      });
-      return res.end();
-    }
-
-    return res.status(status >= 400 && status < 600 ? status : 500).json({ error: message, requestId: generationRequestId, durationMs });
+    const failure = {
+      ...generationError(err),
+      requestId: id,
+      responseId: responseId || err.requestId,
+      durationMs: Date.now() - startedAt
+    };
+    console.error('[generate] failed', failure);
+    if (!stream) return res.status(failure.status).json(failure);
+    send('error', failure);
   }
+  return res.end();
 }

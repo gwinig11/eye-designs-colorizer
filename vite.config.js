@@ -79,22 +79,16 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const airtableApiKey = normalizeEnvValue(process.env.AIRTABLE_API_KEY) || normalizeEnvValue(env.AIRTABLE_API_KEY) || normalizeEnvValue(env.AIRTABLE_PAT) || normalizeEnvValue(env.AIRTABLE_TOKEN)
 
-  process.env.OPENAI_API_KEY = normalizeEnvValue(process.env.OPENAI_API_KEY) || normalizeEnvValue(env.OPENAI_API_KEY) || normalizeEnvValue(env.VITE_OPENAI_API_KEY)
-  process.env.VITE_OPENAI_API_KEY = normalizeEnvValue(process.env.VITE_OPENAI_API_KEY) || normalizeEnvValue(env.VITE_OPENAI_API_KEY)
+  const falKey = normalizeEnvValue(process.env.FAL_KEY) || normalizeEnvValue(env.FAL_KEY)
+  if (falKey) {
+    process.env.FAL_KEY = falKey
+  }
 
   if (airtableApiKey) {
     process.env.AIRTABLE_API_KEY = airtableApiKey
   }
 
   return {
-    plugins: [react(), localApiPlugin()],
-    server: {
-      proxy: {
-        '/v1': {
-          target: 'https://api.openai.com',
-          changeOrigin: true,
-        }
-      }
-    }
+    plugins: [react(), localApiPlugin()]
   }
 })

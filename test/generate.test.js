@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import handler from '../api/generate.js';
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const image = 'data:image/png;base64,' + png;
+const body = { prompt: 'Keep the floorplan intact.', image, requestId: 'variation-1' };
+const originalKey = process.env.FAL_KEY;
+
+beforeEach(() => {
+  process.env.FAL_KEY = 'test-only-key';
+});
+
+afterEach(() => {
+  if (originalKey === undefined) delete process.env.FAL_KEY;
+  else process.env.FAL_KEY = originalKey;
+});
+
+async function invoke(payload, method = 'POST') {
+  const headers = new Headers();
+  const events = [];
+  const res = {
+    headers, events,
+    status(code) { this.code = code; return this; },
+    setHeader(name, value) { headers.set(name, value); },
+    write(line) { events.push(JSON.parse(line)); },
+    json(data) { this.data = data; },
+    end() { this.ended = true; }
+  };
+  await handler({ method, body: payload }, res);
+  return res;
+}
+
+// Exercise the real SDK's queue protocol without billing an account.
+function mockQueue(t, result = { images: [{ url: image }] }) {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ url: new URL(url), ...init });
+    if (init.method === 'POST') return Response.json({ request_id: 'fal-request' });
+    if (url.includes('/status')) return Response.json({ status: 'COMPLETED' });
+    return Response.json(result);
+  });
+  return requests;
+}
+
+test('submits a single opaque PNG edit and returns the existing JSON format', async (t) => {
+  const calls = mockQueue(t);
+  const res = await invoke(body);
+  assert.equal(res.code, 200);
+  assert.equal(calls.length, 3);
+  const [submit, status, result] = calls;
+  assert.equal(submit.url.href, 'https://queue.fal.run/google/nano-banana-3/edit');
+  assert.equal(new Headers(submit.headers).get('authorization'), 'Key test-only-key');
+  assert.equal(new Headers(submit.headers).get('x-fal-store-io'), '0');
+  assert.equal(status.url.pathname, '/google/nano-banana-3/requests/fal-request/status');
+  assert.equal(result.url.pathname, '/google/nano-banana-3/requests/fal-request');
+  const input = JSON.parse(submit.body);
+  assert.deepEqual(input.image_urls, [image]);
+  assert.equal(input.prompt, body.prompt);
+  assert.equal(input.aspect_ratio, 'auto');
+  assert.equal(input.resolution, '2K');
+  assert.equal(input.output_format, 'png');
+  assert.equal(input.num_images, 1);
+  assert.equal(input.limit_generations, true);
+  assert.equal(input.background, 'opaque');
+  assert.equal(input.sync_mode, true);
+  assert.equal(res.data.image, png);
+  assert.equal(res.data.requestId, body.requestId);
+  assert.equal(res.data.responseId, 'fal-request');
+  assert.equal(res.events.length, 0);
+});
+
+test('streams the final Aspen PNG and orders the source before both material references', async (t) => {
+  const calls = mockQueue(t);
+  const res = await invoke({ ...body, styleId: 'aspen-quick-ship', stream: true });
+  assert.equal(res.code, 200);
+  const input = JSON.parse(calls[0].body);
+  assert.match(input.system_prompt, /Image 1 only/);
+  assert.equal(input.image_urls.length, 3);
+  assert.equal(input.image_urls[0], image);
+  for (const [i, name] of ['showroom.png', 'display-detail.png'].entries()) {
+    const bytes = await readFile('public/style-references/aspen/' + name);
+    assert.ok(input.image_urls[i + 1] === 'data:image/png;base64,' + bytes.toString('base64'));
+  }
+  assert.match(res.headers.get('content-type'), /application\/x-ndjson/);
+  assert.deepEqual(res.events.map(e => e.type), ['started', 'completed']);
+  assert.equal(res.events[1].image, png);
+  assert.equal(res.events[1].responseId, 'fal-request');
+  assert.equal(res.ended, true);
+});
+
+test('rejects missing credentials, invalid sources and wrong methods before billing', async (t) => {
+  const calls = mockQueue(t);
+  assert.equal((await invoke(body, 'GET')).code, 405);
+  assert.equal((await invoke({ ...body, prompt: ' ' })).code, 400);
+  assert.equal((await invoke({ ...body, image: 'https://example.org/plan.png' })).code, 400);
+  delete process.env.FAL_KEY;
+  assert.equal((await invoke(body)).code, 500);
+  assert.equal(calls.length, 0);
+});
+
+test('fails cleanly when the result has no inline PNG', async (t) => {
+  mockQueue(t, { images: [] });
+  const res = await invoke({ ...body, stream: true });
+  assert.deepEqual(res.events.map(e => e.type), ['started', 'error']);
+  assert.equal(res.events[1].status, 502);
+  assert.equal(res.events[1].image, undefined);
+  assert.equal(res.ended, true);
+});
+
+test('reports billing failures without exposing raw provider data or retrying', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ detail: 'Balance exhausted. Private data.' }, { status: 403 })
+  );
+  const res = await invoke(body);
+  assert.equal(res.code, 402);
+  assert.match(res.data.error, /credits/);
+  assert.doesNotMatch(JSON.stringify(res.data), /Private data|test-only-key/);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});

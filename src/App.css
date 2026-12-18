@@ -502,11 +502,6 @@ body {
   transform: scale(1.02);
 }
 
-.result-img.is-partial {
-  filter: saturate(0.92) contrast(0.96);
-  opacity: 0.86;
-}
-
 .result-loading-placeholder {
   width: 100%;
   height: 100%;

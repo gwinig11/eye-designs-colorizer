@@ -4,11 +4,5 @@
       "maxDuration": 300,
       "includeFiles": "public/style-references/aspen/*.png"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/v1/:path*",
-      "destination": "/api/openai/:path*"
-    }
-  ]
+  }
 }

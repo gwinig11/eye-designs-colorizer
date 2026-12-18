@@ -150,24 +150,12 @@ ${style.promptText}
 * Removing ${style.allowFeatureWallTexture ? 'the applied colors and material textures' : 'color'} should return the exact original with no differences
 * Any ${style.allowFeatureWallTexture ? 'architectural edge, border, or contrast line outside the permitted feature-wall texture' : 'edge, border, or contrast line'} not present in the original must be removed.`;
 
-const MAX_GENERATION_ATTEMPTS = 2;
+const NUM_VARIATIONS = 4;
 
-const shouldRetryGeneration = (status) => {
-  if (status === 504) return false;
-  return status === 408 || status === 429 || (status >= 500 && status < 600);
-};
-
-const createGenerationRequestId = (generationId, variationNumber, attempt) => (
-  `${generationId}-v${variationNumber}-a${attempt}`
-);
-
-const createEmptyResultSlots = (count) => Array.from({ length: count }, (_, idx) => ({
-  id: idx,
+const createEmptyResultSlots = () => Array.from({ length: NUM_VARIATIONS }, (_, id) => ({
+  id,
   src: "",
-  status: "pending",
-  partialImageIndex: null,
-  requestId: null,
-  error: ""
+  status: "pending"
 }));
 
 const dataUrlFromBase64 = (imageBase64) => `data:image/png;base64,${imageBase64}`;
@@ -223,10 +211,34 @@ const readJsonLineStream = async (response, onEvent) => {
   }
 };
 
-const logTime = () => ({
-  iso: new Date().toISOString(),
-  local: new Date().toLocaleString()
-});
+const generateVariation = async (payload, onStatus) => {
+  const response = await fetch('/api/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, stream: true })
+  });
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const fallback = response.status === 413
+      ? "The floorplan is too large. Try a smaller image."
+      : `Generation request failed with status ${response.status}`;
+    throw new Error(body?.error || fallback);
+  }
+
+  let image;
+  await readJsonLineStream(response, (event) => {
+    if (event.type === "queued" || event.type === "generating") {
+      onStatus(event.type);
+    } else if (event.type === "completed" && event.image) {
+      image = dataUrlFromBase64(event.image);
+    } else if (event.type === "error") {
+      throw new Error(event.error || "Colorization failed.");
+    }
+  });
+  if (!image) throw new Error("No image data returned from API.");
+  return image;
+};
 
 const loadImage = (src) => new Promise((resolve, reject) => {
   const image = new Image();
@@ -356,37 +368,20 @@ function App() {
   const [dragActive, setDragActive] = useState(false);
   const [isRotatingUpload, setIsRotatingUpload] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [resultImages, setResultImages] = useState([]);
   const [resultSlots, setResultSlots] = useState([]);
-  const numVariations = 4;
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [showOriginalCompare, setShowOriginalCompare] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [stylePreviewIndex, setStylePreviewIndex] = useState(null);
   const [showUploadPreview, setShowUploadPreview] = useState(false);
   const fileInputRef = useRef(null);
-  const resultSlotAssignmentsRef = useRef(new Map());
-  const nextResultSlotRef = useRef(0);
-  const finalImagesBySlotRef = useRef([]);
 
-  const displayResultSlots = useMemo(() => (
-    resultSlots.length > 0
-      ? resultSlots
-      : resultImages.map((src, idx) => ({
-      id: idx,
-      src,
-      status: "completed",
-      partialImageIndex: null,
-      requestId: null,
-      error: ""
-    }))
-  ), [resultImages, resultSlots]);
-  const lightboxSlot = lightboxIndex !== null ? displayResultSlots[lightboxIndex] : null;
-  const lightboxResultSrc = lightboxSlot?.src || "";
-  const hasMultiplePreviewableResults = useMemo(
-    () => displayResultSlots.filter((slot) => slot.src).length > 1,
-    [displayResultSlots]
+  const resultImages = useMemo(
+    () => resultSlots.filter((slot) => slot.src).map((slot) => slot.src),
+    [resultSlots]
   );
+  const lightboxResultSrc = resultSlots[lightboxIndex]?.src || "";
+  const hasMultiplePreviewableResults = resultImages.length > 1;
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -530,28 +525,28 @@ function App() {
   const nextLightbox = useCallback((e) => {
     if (e) e.stopPropagation();
     setShowOriginalCompare(false);
-    const navigableSlots = displayResultSlots.filter((slot) => slot.src);
+    const navigableSlots = resultSlots.filter((slot) => slot.src);
     if (navigableSlots.length < 2) return;
     setLightboxIndex(prev => {
-      const currentPosition = navigableSlots.findIndex((slot) => slot.id === displayResultSlots[prev]?.id);
+      const currentPosition = navigableSlots.findIndex((slot) => slot.id === resultSlots[prev]?.id);
       const nextPosition = currentPosition === -1 ? 0 : (currentPosition + 1) % navigableSlots.length;
-      return displayResultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
+      return resultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
     });
-  }, [displayResultSlots]);
+  }, [resultSlots]);
 
   const prevLightbox = useCallback((e) => {
     if (e) e.stopPropagation();
     setShowOriginalCompare(false);
-    const navigableSlots = displayResultSlots.filter((slot) => slot.src);
+    const navigableSlots = resultSlots.filter((slot) => slot.src);
     if (navigableSlots.length < 2) return;
     setLightboxIndex(prev => {
-      const currentPosition = navigableSlots.findIndex((slot) => slot.id === displayResultSlots[prev]?.id);
+      const currentPosition = navigableSlots.findIndex((slot) => slot.id === resultSlots[prev]?.id);
       const nextPosition = currentPosition === -1
         ? 0
         : (currentPosition - 1 + navigableSlots.length) % navigableSlots.length;
-      return displayResultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
+      return resultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
     });
-  }, [displayResultSlots]);
+  }, [resultSlots]);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -607,244 +602,61 @@ function App() {
     )));
   };
 
-  const getAssignedResultSlot = (variationIdx) => resultSlotAssignmentsRef.current.get(variationIdx);
-
-  const assignNextResultSlot = (variationIdx) => {
-    const assignedSlot = getAssignedResultSlot(variationIdx);
-
-    if (assignedSlot !== undefined) {
-      return assignedSlot;
-    }
-
-    const nextSlot = Math.min(nextResultSlotRef.current, numVariations - 1);
-    resultSlotAssignmentsRef.current.set(variationIdx, nextSlot);
-    nextResultSlotRef.current += 1;
-    return nextSlot;
-  };
-
   const handleGenerate = async () => {
-    if (!imagePreview || selectedStyleIndex === null) return;
+    if (!imagePreview || isGenerating || selectedStyleIndex === null) return;
 
     const requestStartTime = new Date().toISOString();
+    const generationId = `gen-${Date.now().toString(36)}`;
+    const slots = createEmptyResultSlots();
+    const style = STYLES[selectedStyleIndex];
+    const instructions = specialInstructions.trim();
+    const prompt = buildColorizationPrompt(style) +
+      (instructions ? "\n\n### **SPECIAL INSTRUCTIONS**\n" + instructions : "");
 
     setIsGenerating(true);
     setErrorMsg("");
-    setResultImages([]);
-    resultSlotAssignmentsRef.current = new Map();
-    nextResultSlotRef.current = 0;
-    finalImagesBySlotRef.current = [];
-    setResultSlots(createEmptyResultSlots(numVariations));
+    setResultSlots(slots);
 
     try {
-      const style = STYLES[selectedStyleIndex];
-      let finalPrompt = buildColorizationPrompt(style);
+      // fal queues and retries requests. Resubmitting in the browser could bill twice.
+      const results = await Promise.allSettled(slots.map(async ({ id }) => {
+        try {
+          const src = await generateVariation({
+            prompt,
+            image: imagePreview,
+            styleId: style.id,
+            requestId: `${generationId}-v${id + 1}`
+          }, (status) => updateResultSlot(id, { status }));
+          updateResultSlot(id, { status: "completed", src });
+          return src;
+        } catch (error) {
+          updateResultSlot(id, { status: "failed" });
+          throw error;
+        }
+      }));
 
-      if (specialInstructions.trim() !== "") {
-        finalPrompt += "\n\n### **SPECIAL INSTRUCTIONS**\n" + specialInstructions.trim();
+      const completed = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure) {
+        // Keep successful images downloadable even if one of the edits fails.
+        setResultSlots((current) => current.filter((slot) => slot.src));
+        setLightboxIndex((index) => index === null ? null :
+          results.slice(0, index).filter((result) => result.status === "fulfilled").length
+        );
+        setErrorMsg(`${completed.length} of ${NUM_VARIATIONS} images completed. ${failure.reason.message}`);
+        return;
       }
 
-      console.log("==================== GENERATION STARTED ====================");
-      console.log(`Style selected: ${style.name}`);
-      console.log(`Generating ${numVariations} variation(s)`);
-      console.log("Prompt being sent to OpenAI:");
-      console.log(finalPrompt);
-      console.log("============================================================");
-
-      console.log("Calling OpenAI Responses API in parallel...");
-      const startedAt = performance.now();
-      const generationId = `gen-${Date.now().toString(36)}`;
-      console.log(`Generation request group: ${generationId}`, logTime());
-
-      const generateVariation = async (idx) => {
-        let lastError = null;
-
-        for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt++) {
-          const requestId = createGenerationRequestId(generationId, idx + 1, attempt);
-          const attemptStartedAt = performance.now();
-
-          try {
-            const assignedSlot = getAssignedResultSlot(idx);
-
-            if (assignedSlot !== undefined) {
-              updateResultSlot(assignedSlot, {
-                status: attempt === 1 ? "pending" : "retrying",
-                requestId,
-                error: ""
-              });
-            }
-
-            console.log(`Variation ${idx + 1}: starting attempt ${attempt}`, {
-              requestId,
-              ...logTime(),
-              elapsedSinceGroupStartSec: Math.round((attemptStartedAt - startedAt) / 1000)
-            });
-            const response = await fetch('/api/generate', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                prompt: finalPrompt,
-                image: imagePreview,
-                styleId: style.id,
-                requestId,
-                stream: true
-              })
-            });
-
-            if (!response.ok) {
-              const responseBody = await response.json().catch(() => null);
-              const error = new Error(responseBody?.error || `Generation request failed with status ${response.status}`);
-              error.status = response.status;
-              error.retryable = shouldRetryGeneration(response.status);
-              error.requestId = responseBody?.requestId || requestId;
-              error.durationMs = responseBody?.durationMs;
-              throw error;
-            }
-
-            let completedEvent = null;
-
-            await readJsonLineStream(response, (event) => {
-              if (event.type === "started") {
-                const slotIdx = getAssignedResultSlot(idx);
-
-                if (slotIdx !== undefined) {
-                  updateResultSlot(slotIdx, {
-                    status: "generating",
-                    requestId: event.requestId || requestId
-                  });
-                }
-              } else if (event.type === "partial") {
-                const slotIdx = assignNextResultSlot(idx);
-
-                updateResultSlot(slotIdx, {
-                  status: "partial",
-                  src: dataUrlFromBase64(event.image),
-                  partialImageIndex: event.partialImageIndex,
-                  requestId: event.requestId || requestId
-                });
-              } else if (event.type === "completed") {
-                completedEvent = event;
-                const slotIdx = assignNextResultSlot(idx);
-                const completedImage = dataUrlFromBase64(event.image);
-                finalImagesBySlotRef.current[slotIdx] = completedImage;
-
-                updateResultSlot(slotIdx, {
-                  status: "completed",
-                  src: completedImage,
-                  partialImageIndex: null,
-                  requestId: event.requestId || requestId
-                });
-              } else if (event.type === "error") {
-                const error = new Error(event.error || "Generation stream failed.");
-                error.status = event.status;
-                error.retryable = shouldRetryGeneration(event.status || 500);
-                error.requestId = event.requestId || requestId;
-                error.durationMs = event.durationMs;
-                throw error;
-              }
-            });
-
-            if (completedEvent?.image) {
-              const attemptDurationSec = Math.round((performance.now() - attemptStartedAt) / 1000);
-              console.log(`Variation ${idx + 1}: completed`, {
-                requestId: completedEvent.requestId || requestId,
-                openaiResponseId: completedEvent.responseId,
-                browserReceivedAt: logTime(),
-                serverCompletedAt: completedEvent.completedAt,
-                attemptDurationSec,
-                serverDurationSec: completedEvent.durationMs ? Math.round(completedEvent.durationMs / 1000) : null,
-                elapsedSinceGroupStartSec: Math.round((performance.now() - startedAt) / 1000)
-              });
-              return dataUrlFromBase64(completedEvent.image);
-            }
-
-            throw new Error("No image data returned from API.");
-          } catch (err) {
-            lastError = err;
-            console.warn(`Variation ${idx + 1} attempt ${attempt} failed`, {
-              requestId: err.requestId || requestId,
-              status: err.status,
-              retryable: err.retryable !== false,
-              failedAt: logTime(),
-              clientDurationSec: Math.round((performance.now() - attemptStartedAt) / 1000),
-              serverDurationSec: err.durationMs ? Math.round(err.durationMs / 1000) : null,
-              message: err.message
-            });
-
-            if (attempt < MAX_GENERATION_ATTEMPTS && err.retryable !== false) {
-              const slotIdx = getAssignedResultSlot(idx);
-
-              if (slotIdx !== undefined) {
-                updateResultSlot(slotIdx, {
-                  status: "retrying",
-                  error: "Retrying..."
-                });
-              }
-
-              await new Promise(resolve => setTimeout(resolve, 1000));
-            } else if (attempt < MAX_GENERATION_ATTEMPTS) {
-              break;
-            }
-          }
-        }
-
-        updateResultSlot(assignNextResultSlot(idx), {
-          status: "failed",
-          error: lastError?.message || "Generation failed."
-        });
-        throw new Error(`Variation ${idx + 1} failed after ${MAX_GENERATION_ATTEMPTS} attempts. Last error: ${lastError?.message || lastError}`);
-      };
-
-      const settledResults = await Promise.allSettled(
-        Array.from({ length: numVariations }, (_, idx) => generateVariation(idx))
-      );
-      const requestCompletionTime = new Date().toISOString();
-
-      const validResults = settledResults
-        .filter((result) => result.status === "fulfilled")
-        .map((result) => result.value);
-
-      const failedResults = settledResults.filter((result) => result.status === "rejected");
-
-      if (validResults.length > 0) {
-        console.log(`Successfully retrieved ${validResults.length} image(s) in ${Math.round((performance.now() - startedAt) / 1000)}s.`, logTime());
-        const completedImages = finalImagesBySlotRef.current.filter(Boolean);
-        setResultImages(completedImages);
-
-        if (failedResults.length > 0) {
-          setErrorMsg(`${validResults.length} of ${numVariations} images completed. ${failedResults.length} failed after retry.`);
-        } else if (completedImages.length === numVariations) {
-          logImagesToAirtable({
-            originalImage: imagePreview,
-            generatedImages: completedImages,
-            style: style.name,
-            specialInstructions: specialInstructions.trim(),
-            requestStartTime,
-            requestCompletionTime
-          })
-            .then((airtableRecordId) => {
-              console.log("Airtable image request logged", {
-                recordId: airtableRecordId,
-                galleryItems: completedImages.length * 2,
-                loggedAt: logTime()
-              });
-            })
-            .catch((airtableErr) => {
-              console.error("Failed to log images to Airtable:", airtableErr);
-            });
-        }
-      } else {
-        const firstFailure = failedResults[0]?.reason?.message;
-        throw new Error(firstFailure ? `All ${numVariations} image generations failed. ${firstFailure}` : "No image was generated by the API.");
-      }
-    } catch (err) {
-      setErrorMsg(err.message || "An error occurred");
-      console.error("Error during generation:", err);
+      logImagesToAirtable({
+        originalImage: imagePreview,
+        generatedImages: completed,
+        style: style.name,
+        specialInstructions: instructions,
+        requestStartTime,
+        requestCompletionTime: new Date().toISOString()
+      }).catch((error) => console.error("Failed to log images to Airtable:", error));
     } finally {
       setIsGenerating(false);
-      setResultSlots([]);
-      console.log("==================== GENERATION FINISHED ===================");
     }
   };
 
@@ -1047,11 +859,11 @@ function App() {
 
           <div className="right-column">
             {/* Results Area */}
-            {displayResultSlots.length > 0 ? (
+            {resultSlots.length > 0 ? (
               <div className="section results-area" id="results">
-                <h2>Colorized Result{displayResultSlots.length > 1 ? 's' : ''}</h2>
+                <h2>Colorized Result{resultSlots.length > 1 ? 's' : ''}</h2>
                 <p className="results-note">
-                  {isGenerating ? 'Partial previews will sharpen as each result finishes' : 'Results may contain differences from original, click compare to check accuracy'}
+                  {isGenerating ? 'Each image will appear as soon as it’s ready' : 'Results may contain differences from original, click compare to check accuracy'}
                 </p>
                 <button
                   type="button"
@@ -1063,42 +875,34 @@ function App() {
                   Download All
                 </button>
                 <div className="results-grid">
-                  {displayResultSlots.map((slot, idx) => (
+                  {resultSlots.map((slot, idx) => (
                     <div key={slot.id} className={`result-card result-card-${slot.status}`}>
                       <div className="result-image-container">
                         {slot.src ? (
                           <img
                             src={slot.src}
-                            alt={slot.status === "completed" ? `Colorized Output ${idx + 1}` : `Partial preview ${idx + 1}`}
-                            className={`result-img ${slot.status !== "completed" ? "is-partial" : ""}`}
-                            onClick={() => {
-                              if (slot.src) {
-                                openLightbox(idx);
-                              }
-                            }}
+                            alt={`Colorized Output ${idx + 1}`}
+                            className="result-img"
+                            onClick={() => openLightbox(idx)}
                           />
                         ) : (
                           <div className="result-loading-placeholder">
-                            <div className="spinner"></div>
+                            {slot.status !== "failed" && <div className="spinner"></div>}
                           </div>
                         )}
-                        {slot.status !== "completed" && slot.status !== "pending" && slot.status !== "generating" && (
+                        {(slot.status === "failed" || slot.status === "queued") && (
                           <div className="result-status-badge">
-                            {slot.status === "failed"
-                              ? "Failed"
-                              : slot.status === "partial"
-                                ? `Preview ${(slot.partialImageIndex ?? 0) + 1}`
-                                : "Retrying"}
+                            {slot.status === "failed" ? "Failed" : "Queued"}
                           </div>
                         )}
                       </div>
                       <button
                         type="button"
                         className="compare-btn"
-                        disabled={slot.status !== "completed" || resultSlots.length > 0}
+                        disabled={slot.status !== "completed" || isGenerating}
                         onClick={() => openLightbox(idx)}
                       >
-                        {slot.status === "completed" && resultSlots.length === 0 ? "Compare" : "Waiting"}
+                        {isGenerating ? "Waiting" : "Compare"}
                       </button>
                     </div>
                   ))}
@@ -1222,13 +1026,13 @@ function App() {
               <button className="lightbox-close" onClick={closeLightbox}>✕</button>
 
               <div className="compare-label">
-                {showOriginalCompare ? 'Original' : `${lightboxSlot?.status === "completed" ? "Result" : "Preview"} ${lightboxIndex + 1}`}
+                {showOriginalCompare ? 'Original' : `Result ${lightboxIndex + 1}`}
               </div>
 
               <div className="compare-stage">
                 <img
                   src={showOriginalCompare ? imagePreview : lightboxResultSrc}
-                  alt={showOriginalCompare ? "Original uploaded floorplan" : `${lightboxSlot?.status === "completed" ? "Colorized output" : "Partial preview"} ${lightboxIndex + 1}`}
+                  alt={showOriginalCompare ? "Original uploaded floorplan" : `Colorized output ${lightboxIndex + 1}`}
                   className="lightbox-img"
                 />
               </div>
