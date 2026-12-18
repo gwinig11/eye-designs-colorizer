@@ -52,7 +52,7 @@ test('logs the preview in a separate record linked to its batch, even while uplo
   assert.equal(fields['Result Number'], 3);
   assert.ok(Number.isFinite(Date.parse(fields['Edited At'])));
   assert.deepEqual(fields['Image Request'], [batchId]);
-  assert.ok(calls[4].path.endsWith('/' + editId + '/fldgK5vVbIDiyjqen/uploadAttachment'));
+  assert.ok(calls[4].path.endsWith('/' + editId + '/fldWwhRnCgO2bVZ0e/uploadAttachment'));
   assert.equal(calls[4].body.file, beforeSrc.split(',')[1]);
   assert.equal(calls[4].body.filename, 'before.jpg');
   assert.ok(calls[5].path.endsWith('/' + editId + '/fldWMhjU2vCPH5C1s/uploadAttachment'));

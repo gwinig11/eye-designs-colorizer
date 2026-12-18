@@ -13,7 +13,7 @@ const AIRTABLE_BASE_ID = 'appoSB8HxwIvhIXs2';
 const AIRTABLE_TABLE_NAME = 'Image Requests';
 const AIRTABLE_EDITS_TABLE = 'Image Edits';
 // The former Result field keeps its ID when renamed to After.
-const EDIT_FIELDS = { before: 'fldgK5vVbIDiyjqen', after: 'fldWMhjU2vCPH5C1s' };
+const EDIT_FIELDS = { before: 'fldWwhRnCgO2bVZ0e', after: 'fldWMhjU2vCPH5C1s' };
 const AIRTABLE_GALLERY_FIELD = 'Gallery';
 const AIRTABLE_API_BASE = `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}`;
 const AIRTABLE_CONTENT_BASE = `https://content.airtable.com/v0/${AIRTABLE_BASE_ID}`;
