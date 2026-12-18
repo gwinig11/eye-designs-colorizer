@@ -38,12 +38,25 @@ const loadStyleReferences = async (styleId) => {
 
 const timestamp = () => new Date().toISOString();
 
-const createEditInput = (prompt, image, references) => ({
+// A PNG stores its width and height in the first eight bytes of the IHDR chunk.
+function pngDimensions(url) {
+  const prefix = 'data:image/png;base64,';
+  const header = Buffer.from(url.slice(prefix.length, prefix.length + 32), 'base64');
+  if (header.length !== 24 || header.toString('ascii', 12, 16) !== 'IHDR') return null;
+  const width = header.readUInt32BE(16);
+  const height = header.readUInt32BE(20);
+  return width && height ? `${width}x${height}` : null;
+}
+
+const LOCAL_EDIT_INSTRUCTIONS = `Edit only the masked area of the supplied image as requested. Match the surrounding perspective, line weight, material scale and lighting. Keep all other details unchanged. Preserve the exact framing, proportions and dimensions. Return the complete image.`;
+
+const createEditInput = (prompt, image, references, mask) => ({
   prompt,
-  system_prompt: references.length
+  system_prompt: mask ? LOCAL_EDIT_INSTRUCTIONS : references.length
     ? `${SOURCE_INSTRUCTIONS}\n${REFERENCE_STYLE_INSTRUCTIONS}`
     : SOURCE_INSTRUCTIONS,
   image_urls: [image, ...references],
+  ...(mask ? { mask_url: mask } : {}),
   num_images: 1,
   limit_generations: true,
   aspect_ratio: 'auto',
@@ -97,10 +110,20 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Missing FAL_KEY server environment variable.' });
   }
 
-  const { prompt, image, styleId, requestId, stream = false } = req.body || {};
+  const { prompt, image, mask, styleId, requestId, stream = false } = req.body || {};
   if (typeof prompt !== 'string' || !prompt.trim() ||
       typeof image !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(image)) {
     return res.status(400).json({ error: 'A prompt and an uploaded floorplan image are required.' });
+  }
+
+  if (mask !== undefined) {
+    if (typeof mask !== 'string' || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(mask)) {
+      return res.status(400).json({ error: 'Select an area to edit using a PNG mask.' });
+    }
+    const dimensions = pngDimensions(mask);
+    if (!dimensions || (/^data:image\/png;/i.test(image) && pngDimensions(image) !== dimensions)) {
+      return res.status(400).json({ error: 'The mask must match the image dimensions.' });
+    }
   }
 
   const id = typeof requestId === 'string' && /^[\w-]{1,100}$/.test(requestId)
@@ -123,15 +146,15 @@ export default async function handler(req, res) {
   }
 
   try {
-    const references = await loadStyleReferences(styleId);
+    const references = mask ? [] : await loadStyleReferences(styleId);
     const fal = createFalClient({ credentials: apiKey });
     console.log('[generate] start', {
-      requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length
+      requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length, masked: Boolean(mask)
     });
 
     let lastStatus;
     const { data } = await fal.subscribe(IMAGE_MODEL, {
-      input: createEditInput(prompt, image, references),
+      input: createEditInput(prompt, image, references, mask),
       headers: { 'X-Fal-Store-IO': '0' },
       pollInterval: 1500,
       timeout: 260_000,

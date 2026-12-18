@@ -3,6 +3,7 @@ import { zipSync } from 'fflate';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import './App.css';
+import AreaEditor from './AreaEditor';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -369,6 +370,7 @@ function App() {
   const [isRotatingUpload, setIsRotatingUpload] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [resultSlots, setResultSlots] = useState([]);
+  const [editIndex, setEditIndex] = useState(null);
   const [lightboxIndex, setLightboxIndex] = useState(null);
   const [showOriginalCompare, setShowOriginalCompare] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -384,6 +386,7 @@ function App() {
   const hasMultiplePreviewableResults = resultImages.length > 1;
 
   useEffect(() => {
+    if (editIndex !== null) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setStylePreviewIndex(null);
@@ -409,7 +412,7 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [stylePreviewIndex]);
+  }, [stylePreviewIndex, editIndex]);
 
   const handleDrag = (e) => {
     e.preventDefault();
@@ -549,7 +552,7 @@ function App() {
   }, [resultSlots]);
 
   useEffect(() => {
-    if (lightboxIndex === null) return;
+    if (lightboxIndex === null || editIndex !== null) return;
 
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -566,7 +569,7 @@ function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, imageFile, nextLightbox, prevLightbox]);
+  }, [lightboxIndex, imageFile, nextLightbox, prevLightbox, editIndex]);
 
   const handleDownload = (dataUrl, filename) => {
     try {
@@ -897,14 +900,17 @@ function App() {
                           </div>
                         )}
                       </div>
-                      <button
-                        type="button"
-                        className="compare-btn"
-                        disabled={slot.status !== "completed" || isGenerating}
-                        onClick={() => openLightbox(idx)}
-                      >
-                        {isGenerating ? "Waiting" : "Compare"}
-                      </button>
+                      <div className="result-actions">
+                        <button type="button" className="compare-btn" disabled={isGenerating}
+                          onClick={() => openLightbox(idx)}>
+                          {isGenerating ? "Waiting" : "Compare"}
+                        </button>
+                        {!isGenerating && (
+                          <button type="button" className="compare-btn" onClick={() => setEditIndex(idx)}>
+                            Edit area
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1055,6 +1061,11 @@ function App() {
                     Original
                   </button>
                 </div>
+                {!isGenerating && !showOriginalCompare && (
+                  <button className="download-btn" onClick={() => setEditIndex(lightboxIndex)}>
+                    Edit area
+                  </button>
+                )}
                 <a
                   href="#"
                   onClick={(e) => {
@@ -1078,6 +1089,17 @@ function App() {
           </div>
         )}
 
+        {editIndex !== null && (
+          <AreaEditor slot={resultSlots[editIndex]} index={editIndex} generate={generateVariation}
+            onClose={() => setEditIndex(null)}
+            onSave={(src) => {
+              const slot = resultSlots[editIndex];
+              const original = slot.originalSrc || slot.src;
+              updateResultSlot(editIndex, { src, originalSrc: original === src ? null : original });
+              setEditIndex(null);
+            }}
+          />
+        )}
       </div>
     </div>
   );

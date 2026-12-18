@@ -96,6 +96,10 @@ body {
     grid-template-columns: 1fr;
   }
 
+  .left-column {
+    position: static;
+  }
+
   .upload-area.has-preview {
     min-height: 240px;
   }

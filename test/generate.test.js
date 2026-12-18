@@ -119,3 +119,31 @@ test('reports billing failures without exposing raw provider data or retrying', 
   assert.doesNotMatch(JSON.stringify(res.data), /Private data|test-only-key/);
   assert.equal(fetchMock.mock.callCount(), 1);
 });
+
+test('edits only the supplied result, without reapplying the full style', async t => {
+  const calls = mockQueue(t);
+  const res = await invoke({ ...body, mask: image, styleId: 'aspen-quick-ship', stream: true });
+  const [submit] = calls;
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+  const input = JSON.parse(submit.body);
+  assert.equal(submit.url.pathname, '/google/nano-banana-3/edit');
+  assert.deepEqual(input.image_urls, [image]);
+  assert.equal(input.mask_url, image);
+  assert.equal(input.prompt, body.prompt);
+  assert.match(input.system_prompt, /only the masked area/);
+  assert.doesNotMatch(input.system_prompt, /Aspen/);
+  assert.equal(input.num_images, 1);
+  assert.equal(res.events.at(-1).image, png);
+});
+
+test('rejects invalid or mismatched masks without falling back to an unmasked request', async t => {
+  const calls = mockQueue(t);
+  const mismatched = Buffer.from(png, 'base64');
+  mismatched.writeUInt32BE(2, 16);
+  for (const mask of [null, '', 'https://example.org/mask.png', 'data:image/png;base64,iVBORw0KGgoA',
+    'data:image/png;base64,' + mismatched.toString('base64')]) {
+    const res = await invoke({ ...body, mask, stream: true });
+    assert.equal(res.code, 400);
+  }
+  assert.equal(calls.length, 0);
+});

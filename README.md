@@ -2,6 +2,14 @@
 
 The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit on fal.ai](https://fal.ai/models/google/nano-banana-3/edit/api). Each Colorize click submits four separate 2K edits. Each finished PNG appears in its own card. Aspen Quick Ship also sends the two bundled material references, after the original image.
 
+## Edit a result
+
+Choose **Edit area** below a result or in Compare. Use Brush or Rectangle to mark one or more regions. Erase, Undo and Clear adjust the selection. Zoom in and use Pan for small details.
+
+Enter the change and choose **Apply edit**. Each application sends one masked request to fal using the current result. The browser copies only selected pixels from the response. Compare Before and After, then choose **Keep edit** to update that result and its downloads. To revert, reopen the editor, choose **Preview original result**, then **Keep edit**.
+
+Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.
+
 ## Local setup
 
 1. Use Node.js 22.13+ or 24 and run `npm ci`.
