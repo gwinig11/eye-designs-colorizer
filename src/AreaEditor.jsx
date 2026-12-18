@@ -224,8 +224,7 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
     event.preventDefault();
     if (!ready || !hasArea || !instructions.trim() || busy || active.current || (preview && !refining)) return;
     setError('');
-    const working = refining || reuseLast ? 'Refining…' : 'Editing…';
-    setProgress(working);
+    setProgress(refining || reuseLast ? 'Refining…' : 'Editing…');
     try {
       // Keep the canvas and its source mounted for Back. Always refine the
       // chosen preview, even while the comparison is showing the drawing.
@@ -245,7 +244,7 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
         const result = await generate({
           ...images, mask: mask.url, selectionGuide: mask.selectionGuide,
           prompt: request.prompt, requestId
-        }, status => setProgress(status === 'queued' ? 'Queued…' : working));
+        });
         src = await applySelection(base, result, mask);
       }
       const next = {
@@ -372,12 +371,13 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
           <button className="edit-primary" disabled={busy} onClick={saveEdit}>Save edit</button>
         </footer>
       )}
-      {slot.initialResultSrc && !locked && (
+      {/* Keep the shortcut row in place so the canvas doesn't resize after a stroke. */}
+      {slot.initialResultSrc && !preview && (
         <div className="edit-shortcuts">
-          {slot.lastEdit && !count && (
-            <button disabled={!ready} onClick={reuseSelection}>Refine last edit</button>
+          {slot.lastEdit && (
+            <button disabled={!ready || busy || count > 0} onClick={reuseSelection}>Refine last edit</button>
           )}
-          <button className="edit-reset" onClick={() => {
+          <button className="edit-reset" disabled={busy} onClick={() => {
             setError('');
             setVersions([{ src: slot.initialResultSrc, bounds: null }]);
           }}>Preview original result</button>

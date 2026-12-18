@@ -217,7 +217,7 @@ const readJsonLineStream = async (response, onEvent) => {
   }
 };
 
-const generateVariation = async (payload, onStatus) => {
+const generateVariation = async (payload) => {
   const response = await fetch('/api/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -234,9 +234,7 @@ const generateVariation = async (payload, onStatus) => {
 
   let image;
   await readJsonLineStream(response, (event) => {
-    if (event.type === "queued" || event.type === "generating") {
-      onStatus(event.type);
-    } else if (event.type === "completed" && event.image) {
+    if (event.type === "completed" && event.image) {
       image = dataUrlFromBase64(event.image);
     } else if (event.type === "error") {
       throw new Error(event.error || "Colorization failed.");
@@ -513,7 +511,7 @@ function App() {
             image: imagePreview,
             styleId: style.id,
             requestId: `${generationId}-v${id + 1}`
-          }, (status) => updateResultSlot(id, { status }));
+          });
           updateResultSlot(id, { status: "completed", src });
           return src;
         } catch (error) {
@@ -781,11 +779,7 @@ function App() {
                           </div>
                         )}
                         {slot.initialResultSrc && <span className="result-status-badge edited-badge">Edited</span>}
-                        {(slot.status === "failed" || slot.status === "queued") && (
-                          <div className="result-status-badge">
-                            {slot.status === "failed" ? "Failed" : "Queued"}
-                          </div>
-                        )}
+                        {slot.status === "failed" && <div className="result-status-badge">Failed</div>}
                       </div>
                       <div className="result-actions">
                         <button type="button" className="compare-btn" disabled={isGenerating}
