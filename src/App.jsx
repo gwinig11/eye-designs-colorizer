@@ -605,6 +605,7 @@ function App() {
   const handleGenerate = async () => {
     if (!imagePreview || isGenerating || selectedStyleIndex === null) return;
 
+    window.scrollTo({ top: 0 });
     const requestStartTime = new Date().toISOString();
     const generationId = `gen-${Date.now().toString(36)}`;
     const slots = createEmptyResultSlots();
