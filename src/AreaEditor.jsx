@@ -311,7 +311,14 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
             <button disabled={!count || busy} onClick={() => undo(true)}>Clear</button>
           </div>
           <div className="edit-group edit-zoom">
-            <button disabled={locked || zoom === 1} aria-pressed={pan} onClick={() => setPan(!pan)}>Pan</button>
+            <button aria-label="Pan" title="Pan" disabled={locked || zoom === 1}
+              aria-pressed={pan} onClick={() => setPan(!pan)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block' }}>
+                <path d="M7 13V5a1.75 1.75 0 0 1 3.5 0v5m0-5V3.75a1.75 1.75 0 0 1 3.5 0V10m0-4.5a1.75 1.75 0 0 1 3.5 0V11" />
+                <path d="M17.5 8a1.75 1.75 0 0 1 3.5 0v6a8 8 0 0 1-8 8c-3 0-5-1.5-6.5-3.5L3 13.8a2 2 0 0 1 3-2.6L7 13" />
+              </svg>
+            </button>
             <ZoomSlider zoom={zoom} onChange={changeZoom} />
           </div>
         </div>
