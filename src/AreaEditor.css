@@ -211,8 +211,9 @@ body:has(.image-dialog[open]) {
   flex: 1;
   min-width: 0;
   background: #222;
-  padding: 10px 12px;
-  border: 1px solid #494949;
+  padding: 11px 13px;
+  border: none;
+  outline: none;
   border-radius: 8px;
   color: white;
   resize: none;
@@ -260,16 +261,16 @@ body:has(.image-dialog[open]) {
   gap: 6px;
   background: #222;
   border-radius: 12px;
-  border: 1px solid #454548;
-  padding: 5px;
+  padding: 6px;
 }
 
-.edit-follow-up:focus-within { border-color: #929299; }
+.area-editor textarea:focus,
+.area-editor .edit-follow-up:focus-within {
+  background: #292929;
+}
 
 .area-editor .edit-follow-up textarea {
   flex: 1;
-  border: none;
-  outline: none;
   background: transparent;
   padding: 9px;
   line-height: 1.4;
