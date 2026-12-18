@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { zipSync } from 'fflate';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import './App.css';
 import AreaEditor from './AreaEditor';
+import { ResultViewer } from './ImageComparison';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -143,7 +144,7 @@ ${style.promptText}
 
 ### **FINAL VALIDATION**
 
-* When the original shows a strip of squares with alternating hatch directions along the front windows or waiting area, render the full strip as medium-gray carpet tiles. Preserve its exact boundaries and pattern, keeping it distinct from adjacent vinyl plank and entry tile.
+* When the original shows a strip of squares with alternating hatch directions along the front windows or waiting area, render the full strip as medium-gray carpet tiles. Match the drawn grid, tile sizes and perspective exactly. Follow each square's parallel lines with subtle carpet ribbing, alternating 90 degrees as drawn. Preserve the pattern around columns and under seating, keeping it distinct from adjacent vinyl plank and entry tile.
 * The result must look like **${style.allowFeatureWallTexture ? 'color and specified finishes' : 'color'} applied only to the original architectural surfaces on a fully opaque, solid white page**
 * **${style.allowFeatureWallTexture ? 'Every region retains its original shape and boundaries. Specified feature-wall grain and board seams may be visible only as surface texture; all other regions keep continuous fills without new edges.' : 'Every region = one continuous fill (no internal variation that creates edges)'}**
 * **The surrounding background must be solid white (#FFFFFF), with no transparency, checkerboard pattern, gray fill, texture, or gradient**
@@ -366,7 +367,6 @@ const logImagesToAirtable = async ({
 function App() {
   const [selectedStyleIndex, setSelectedStyleIndex] = useState(0);
   const [specialInstructions, setSpecialInstructions] = useState("");
-  const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   const [isRotatingUpload, setIsRotatingUpload] = useState(false);
@@ -374,7 +374,6 @@ function App() {
   const [resultSlots, setResultSlots] = useState([]);
   const [editIndex, setEditIndex] = useState(null);
   const [lightboxIndex, setLightboxIndex] = useState(null);
-  const [showOriginalCompare, setShowOriginalCompare] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [stylePreviewIndex, setStylePreviewIndex] = useState(null);
   const [showUploadPreview, setShowUploadPreview] = useState(false);
@@ -385,15 +384,12 @@ function App() {
     [resultSlots]
   );
   const lightboxSlot = resultSlots[lightboxIndex];
-  const lightboxResultSrc = lightboxSlot?.src || "";
-  const hasMultiplePreviewableResults = resultImages.length > 1;
 
   useEffect(() => {
-    if (editIndex !== null) return;
+    if (editIndex !== null || lightboxIndex !== null) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         setStylePreviewIndex(null);
-        setLightboxIndex(null);
         setShowUploadPreview(false);
       } else if (e.key === 'ArrowRight') {
         if (stylePreviewIndex !== null) {
@@ -415,7 +411,7 @@ function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [stylePreviewIndex, editIndex]);
+  }, [stylePreviewIndex, editIndex, lightboxIndex]);
 
   const handleDrag = (e) => {
     e.preventDefault();
@@ -489,7 +485,6 @@ function App() {
             await page.render(renderContext).promise;
             const imageUrl = canvas.toDataURL('image/png');
             setImagePreview(imageUrl);
-            setImageFile(file);
           } catch (innerErr) {
             setErrorMsg("Failed to process PDF content.");
             console.error(innerErr);
@@ -507,7 +502,6 @@ function App() {
       setErrorMsg("Please upload an image or PDF file.");
       return;
     }
-    setImageFile(file);
     if (file) {
       try {
         const imageUrl = await imageFileToDataUrl(file);
@@ -519,60 +513,11 @@ function App() {
     }
   };
 
-  const openLightbox = (index) => {
-    setShowOriginalCompare(false);
-    setLightboxIndex(index);
+  const navigateResult = (step) => {
+    const ready = resultSlots.flatMap((slot, i) => slot.src ? [i] : []);
+    const position = ready.indexOf(lightboxIndex);
+    setLightboxIndex(ready[(position + step + ready.length) % ready.length]);
   };
-  const closeLightbox = () => {
-    setShowOriginalCompare(false);
-    setLightboxIndex(null);
-  };
-
-  const nextLightbox = useCallback((e) => {
-    if (e) e.stopPropagation();
-    setShowOriginalCompare(false);
-    const navigableSlots = resultSlots.filter((slot) => slot.src);
-    if (navigableSlots.length < 2) return;
-    setLightboxIndex(prev => {
-      const currentPosition = navigableSlots.findIndex((slot) => slot.id === resultSlots[prev]?.id);
-      const nextPosition = currentPosition === -1 ? 0 : (currentPosition + 1) % navigableSlots.length;
-      return resultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
-    });
-  }, [resultSlots]);
-
-  const prevLightbox = useCallback((e) => {
-    if (e) e.stopPropagation();
-    setShowOriginalCompare(false);
-    const navigableSlots = resultSlots.filter((slot) => slot.src);
-    if (navigableSlots.length < 2) return;
-    setLightboxIndex(prev => {
-      const currentPosition = navigableSlots.findIndex((slot) => slot.id === resultSlots[prev]?.id);
-      const nextPosition = currentPosition === -1
-        ? 0
-        : (currentPosition - 1 + navigableSlots.length) % navigableSlots.length;
-      return resultSlots.findIndex((slot) => slot.id === navigableSlots[nextPosition].id);
-    });
-  }, [resultSlots]);
-
-  useEffect(() => {
-    if (lightboxIndex === null || editIndex !== null) return;
-
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        closeLightbox();
-      } else if (e.key === ' ') {
-        e.preventDefault();
-        setShowOriginalCompare((prev) => !prev);
-      } else if (e.key === 'ArrowRight') {
-        nextLightbox();
-      } else if (e.key === 'ArrowLeft') {
-        prevLightbox();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, imageFile, nextLightbox, prevLightbox, editIndex]);
 
   const handleDownload = (dataUrl, filename) => {
     try {
@@ -891,13 +836,14 @@ function App() {
                             src={slot.src}
                             alt={`Colorized Output ${idx + 1}`}
                             className="result-img"
-                            onClick={() => openLightbox(idx)}
+                            onClick={() => setLightboxIndex(idx)}
                           />
                         ) : (
                           <div className="result-loading-placeholder">
                             {slot.status !== "failed" && <div className="spinner"></div>}
                           </div>
                         )}
+                        {slot.initialResultSrc && <span className="result-status-badge edited-badge">Edited</span>}
                         {(slot.status === "failed" || slot.status === "queued") && (
                           <div className="result-status-badge">
                             {slot.status === "failed" ? "Failed" : "Queued"}
@@ -906,7 +852,7 @@ function App() {
                       </div>
                       <div className="result-actions">
                         <button type="button" className="compare-btn" disabled={isGenerating}
-                          onClick={() => openLightbox(idx)}>
+                          onClick={() => setLightboxIndex(idx)}>
                           {isGenerating ? "Waiting" : "Compare"}
                         </button>
                         {!isGenerating && (
@@ -1025,81 +971,22 @@ function App() {
           </div>
         )}
 
-        {/* Lightbox Modal */}
-        {lightboxResultSrc && (
-          <div className="lightbox-overlay" onClick={closeLightbox}>
-
-            {hasMultiplePreviewableResults && (
-              <button className="lightbox-nav prev" onClick={prevLightbox} aria-label="Previous result"></button>
-            )}
-
-            <div className="lightbox-content" onClick={e => e.stopPropagation()}>
-              <button className="lightbox-close" onClick={closeLightbox}>✕</button>
-
-              <div className="compare-label">
-                {showOriginalCompare ? 'Original' : `Result ${lightboxIndex + 1}`}
-              </div>
-
-              <div className="compare-stage">
-                <img
-                  src={showOriginalCompare ? lightboxSlot.drawingSrc : lightboxResultSrc}
-                  alt={showOriginalCompare ? "Original uploaded floorplan" : `Colorized output ${lightboxIndex + 1}`}
-                  className="lightbox-img"
-                />
-              </div>
-
-              <div className="lightbox-footer">
-                <div className="compare-controls">
-                  <button
-                    type="button"
-                    className={`compare-toggle ${!showOriginalCompare ? 'active' : ''}`}
-                    onClick={() => setShowOriginalCompare(false)}
-                  >
-                    Result
-                  </button>
-                  <button
-                    type="button"
-                    className={`compare-toggle ${showOriginalCompare ? 'active' : ''}`}
-                    onClick={() => setShowOriginalCompare(true)}
-                  >
-                    Original
-                  </button>
-                </div>
-                {!isGenerating && !showOriginalCompare && (
-                  <button className="download-btn" onClick={() => setEditIndex(lightboxIndex)}>
-                    Edit area
-                  </button>
-                )}
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (lightboxResultSrc) {
-                      handleDownload(lightboxResultSrc, `colorized_floorplan_v${lightboxIndex + 1}.png`);
-                    }
-                  }}
-                  className="download-btn"
-                >
-                  Download
-                </a>
-              </div>
-            </div>
-
-            {hasMultiplePreviewableResults && (
-              <button className="lightbox-nav next" onClick={nextLightbox} aria-label="Next result"></button>
-            )}
-
-          </div>
+        {lightboxSlot?.src && editIndex === null && (
+          <ResultViewer slot={lightboxSlot} index={lightboxIndex}
+            canNavigate={resultImages.length > 1} onNavigate={navigateResult}
+            onClose={() => setLightboxIndex(null)}
+            onEdit={isGenerating ? null : () => setEditIndex(lightboxIndex)}
+            onDownload={() => handleDownload(lightboxSlot.src, `colorized_floorplan_v${lightboxIndex + 1}.png`)}
+          />
         )}
 
         {editIndex !== null && (
           <AreaEditor slot={resultSlots[editIndex]} index={editIndex} generate={generateVariation}
             onClose={() => setEditIndex(null)}
-            onSave={(src) => {
+            onSave={(src, editBounds) => {
               const slot = resultSlots[editIndex];
               const initialResult = slot.initialResultSrc || slot.src;
-              updateResultSlot(editIndex, { src, initialResultSrc: initialResult === src ? null : initialResult });
+              updateResultSlot(editIndex, { src, editBounds, initialResultSrc: initialResult === src ? null : initialResult });
               setEditIndex(null);
             }}
           />

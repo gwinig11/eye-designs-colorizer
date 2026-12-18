@@ -10,7 +10,9 @@ Enter the change and choose **Apply edit**. You can write “Restore the letteri
 
 For small selections, the app also sends a close-up of the corresponding part of the drawing when it fits in the request. Check lettering and fine details before keeping an edit.
 
-The browser copies only selected pixels from the response. Compare Before and After, then choose **Keep edit** to update that result and its downloads. To revert, reopen the editor, choose **Preview original result**, then **Keep edit**. This restores the first colorized result.
+The browser copies only selected pixels from the response. Use **Single** to switch images or **Split view** to drag a divider across the edit. **Original** shows the uploaded drawing, **Before** shows the image just before this edit, and **After** shows the proposed change. Zoom and drag to inspect details. With the image focused, Space switches between the result and the selected reference.
+
+Choose **Keep edit** to update the result and its downloads. **Compare** on an edited card also offers **Unedited**, the first colorized version. Comparing images uses no generation credits. To restore that version, reopen the editor, choose **Preview original result**, then **Keep edit**.
 
 Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.
 

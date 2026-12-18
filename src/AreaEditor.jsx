@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applySelection, buildMask, prepareEditImages } from './editImage';
+import ImageComparison from './ImageComparison';
 import './AreaEditor.css';
 
 function draw(ctx, stroke) {
@@ -43,8 +44,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
-  const [preview, setPreview] = useState('');
-  const [before, setBefore] = useState(false);
+  const [preview, setPreview] = useState(null);
   const busy = Boolean(progress);
   const locked = busy || Boolean(preview);
 
@@ -178,8 +178,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       const result = await generate({
         ...images, mask: mask.url, prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
       }, status => setProgress(status === 'queued' ? 'Queued…' : 'Editing…'));
-      setPreview(await applySelection(source.current, result, mask.pixels));
-      setBefore(false);
+      const src = await applySelection(source.current, result, mask.pixels);
+      setPreview({ src, bounds: mask.bounds });
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
     } finally {
@@ -188,52 +188,47 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
   }
 
   return (
-    <dialog className="area-editor" ref={dialog} aria-labelledby="edit-title"
+    <dialog className="image-dialog area-editor" ref={dialog} aria-labelledby="edit-title"
       onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}>
       <header>
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
-          <p>{preview ? 'Compare the change before keeping it.' : 'Mark the area in blue, then describe the change. You can refer to the original drawing.'}</p>
+          <p>{preview ? 'Compare with the original drawing or the version before this edit.' : 'Mark the area in blue, then describe the change. You can refer to the original drawing.'}</p>
         </div>
         <button type="button" aria-label="Close editor" disabled={busy} onClick={onClose}>✕</button>
       </header>
-      <div className="edit-toolbar">
-        {preview ? (
+      {preview ? (
+        <ImageComparison slot={slot} preview={preview.src} bounds={preview.bounds} initialZoom={zoom} />
+      ) : (
+        <div className="edit-toolbar">
           <div className="edit-group">
-            <button aria-pressed={before} onClick={() => setBefore(true)}>Before</button>
-            <button aria-pressed={!before} onClick={() => setBefore(false)}>After</button>
+            {['Brush', 'Rectangle', 'Erase'].map(name => (
+              <button key={name} disabled={busy} aria-pressed={name === tool && !pan}
+                onClick={() => { setTool(name); setPan(false); }}>{name}</button>
+            ))}
           </div>
-        ) : (
-          <>
-            <div className="edit-group">
-              {['Brush', 'Rectangle', 'Erase'].map(name => (
-                <button key={name} disabled={busy} aria-pressed={name === tool && !pan}
-                  onClick={() => { setTool(name); setPan(false); }}>{name}</button>
-              ))}
-            </div>
-            <label>Size
-              <input type="range" min="3" max="100" value={size} disabled={busy || pan || tool === 'Rectangle'}
-                onChange={e => setSize(Number(e.target.value))} />
-            </label>
-            <div className="edit-group">
-              <button disabled={!count || busy} onClick={() => undo()}>Undo</button>
-              <button disabled={!count || busy} onClick={() => undo(true)}>Clear</button>
-            </div>
-          </>
-        )}
-        <div className="edit-group edit-zoom">
-          {!locked && zoom > 1 && (
-            <button aria-pressed={pan} onClick={() => setPan(!pan)}>Pan</button>
-          )}
-          <button aria-label="Zoom out" disabled={zoom === 1} onClick={() => { setZoom(zoom / 2); setPan(false); }}>−</button>
-          <button aria-label="Fit image" onClick={() => { setZoom(1); setPan(false); }}>{zoom}×</button>
-          <button aria-label="Zoom in" disabled={zoom === 4} onClick={() => setZoom(zoom * 2)}>+</button>
+          <label>Size
+            <input type="range" min="3" max="100" value={size} disabled={busy || pan || tool === 'Rectangle'}
+              onChange={e => setSize(Number(e.target.value))} />
+          </label>
+          <div className="edit-group">
+            <button disabled={!count || busy} onClick={() => undo()}>Undo</button>
+            <button disabled={!count || busy} onClick={() => undo(true)}>Clear</button>
+          </div>
+          <div className="edit-group edit-zoom">
+            {!locked && zoom > 1 && (
+              <button aria-pressed={pan} onClick={() => setPan(!pan)}>Pan</button>
+            )}
+            <button aria-label="Zoom out" disabled={zoom === 1} onClick={() => { setZoom(zoom / 2); setPan(false); }}>−</button>
+            <button aria-label="Fit image" onClick={() => { setZoom(1); setPan(false); }}>{zoom}×</button>
+            <button aria-label="Zoom in" disabled={zoom === 4} onClick={() => setZoom(zoom * 2)}>+</button>
+          </div>
         </div>
-      </div>
-      <div className="edit-stage" ref={stage}>
+      )}
+      {/* Keep the drawing canvas mounted so Back restores the exact mask and viewport. */}
+      <div className="edit-stage" ref={stage} hidden={Boolean(preview)}>
         <div className="edit-image" style={{ '--zoom': zoom }}>
           <img ref={source} onLoad={initialize} src={slot.src} draggable="false" alt="Result to edit" />
-          {preview && !before && <img className="edit-preview" src={preview} alt="Edited preview" />}
           <canvas ref={overlay} aria-label="Mark the area to edit"
             hidden={Boolean(preview)} style={{ pointerEvents: locked ? 'none' : 'auto', cursor: pan ? 'grab' : 'crosshair' }}
             onPointerDown={start} onPointerMove={move} onPointerUp={finish}
@@ -245,8 +240,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       {error && <p role="alert">{error}</p>}
       {preview ? (
         <footer>
-          <button onClick={() => setPreview('')}>Back to selection</button>
-          <button className="edit-primary" onClick={() => onSave(preview)}>Keep edit</button>
+          <button onClick={() => setPreview(null)}>Back to selection</button>
+          <button className="edit-primary" onClick={() => onSave(preview.src, preview.bounds)}>Keep edit</button>
         </footer>
       ) : (
         <form onSubmit={submit}>
@@ -260,7 +255,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
         </form>
       )}
       {slot.initialResultSrc && !locked && (
-        <button className="edit-reset" onClick={() => { setPreview(slot.initialResultSrc); setBefore(false); }}>
+        <button className="edit-reset" onClick={() => setPreview({ src: slot.initialResultSrc, bounds: null })}>
           Preview original result
         </button>
       )}
