@@ -143,6 +143,7 @@ ${style.promptText}
 
 ### **FINAL VALIDATION**
 
+* When the original shows a strip of squares with alternating hatch directions along the front windows or waiting area, render the full strip as medium-gray carpet tiles. Preserve its exact boundaries and pattern, keeping it distinct from adjacent vinyl plank and entry tile.
 * The result must look like **${style.allowFeatureWallTexture ? 'color and specified finishes' : 'color'} applied only to the original architectural surfaces on a fully opaque, solid white page**
 * **${style.allowFeatureWallTexture ? 'Every region retains its original shape and boundaries. Specified feature-wall grain and board seams may be visible only as surface texture; all other regions keep continuous fills without new edges.' : 'Every region = one continuous fill (no internal variation that creates edges)'}**
 * **The surrounding background must be solid white (#FFFFFF), with no transparency, checkerboard pattern, gray fill, texture, or gradient**
