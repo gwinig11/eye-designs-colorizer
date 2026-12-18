@@ -174,7 +174,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     setProgress('Editing…');
     try {
       const mask = buildMask(overlay.current);
-      const images = await prepareEditImages(source.current, slot.drawingSrc, mask.url);
+      const images = await prepareEditImages(source.current, slot.drawingSrc, mask);
       const result = await generate({
         ...images, mask: mask.url, prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
       }, status => setProgress(status === 'queued' ? 'Queued…' : 'Editing…'));

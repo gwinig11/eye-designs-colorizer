@@ -8,6 +8,8 @@ Choose **Edit area** below a result or in Compare. Use Brush or Rectangle to mar
 
 Enter the change and choose **Apply edit**. You can write “Restore the lettering from the original drawing and keep the wall blue.” Each edit sends one masked request to fal with the current colorized result and the original black-and-white drawing for that batch. The same drawing stays attached across edits, even if you rotate or replace the upload. Large images may be compressed for the request.
 
+For small selections, the app also sends a close-up of the corresponding part of the drawing when it fits in the request. Check lettering and fine details before keeping an edit.
+
 The browser copies only selected pixels from the response. Compare Before and After, then choose **Keep edit** to update that result and its downloads. To revert, reopen the editor, choose **Preview original result**, then **Keep edit**. This restores the first colorized result.
 
 Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.

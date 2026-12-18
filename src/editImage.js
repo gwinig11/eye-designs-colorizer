@@ -1,32 +1,59 @@
 // The translucent overlay is for display only. Submit a strictly black/white mask.
-export function binarizeMask(data) {
-  let selected = 0;
+export function binarizeMask(data, width = data.length / 4) {
+  const height = data.length / 4 / width;
+  let left = width, top = height, right = 0, bottom = 0;
   for (let i = 0; i < data.length; i += 4) {
     const value = data[i + 3] >= 128 ? 255 : 0;
     data[i] = data[i + 1] = data[i + 2] = value;
     data[i + 3] = 255;
-    if (value) selected++;
+    if (!value) continue;
+    const x = (i / 4) % width;
+    const y = Math.floor(i / 4 / width);
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + 1);
+    bottom = Math.max(bottom, y + 1);
   }
-  if (!selected) throw new Error('Select an area before applying an edit.');
+  if (!right) throw new Error('Select an area before applying an edit.');
+  // The original drawing and the generated result can have different resolutions.
+  return { left: left / width, top: top / height, right: right / width, bottom: bottom / height };
 }
 
 export function buildMask(overlay) {
   const { width, height } = overlay;
   const pixels = overlay.getContext('2d').getImageData(0, 0, width, height);
-  binarizeMask(pixels.data);
+  const bounds = binarizeMask(pixels.data, width);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   canvas.getContext('2d').putImageData(pixels, 0, 0);
-  return { pixels, url: canvas.toDataURL('image/png') };
+  return { pixels, bounds, url: canvas.toDataURL('image/png') };
+}
+
+// Give small lettering and linework enough pixels to read without losing the full drawing.
+function drawingDetail(drawing, { left, top, right, bottom }) {
+  const { naturalWidth: width, naturalHeight: height } = drawing;
+  const padX = Math.max((right - left) * 0.15, 0.01);
+  const padY = Math.max((bottom - top) * 0.15, 0.01);
+  const x = Math.max(0, Math.floor((left - padX) * width));
+  const y = Math.max(0, Math.floor((top - padY) * height));
+  const w = Math.min(width, Math.ceil((right + padX) * width)) - x;
+  const h = Math.min(height, Math.ceil((bottom + padY) * height)) - y;
+  const scale = 576 / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'white';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(drawing, x, y, w, h, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL('image/png');
+  return png.length < 200_000 ? png : canvas.toDataURL('image/jpeg', 0.9);
 }
 
 // The reference can be smaller than the result, but must retain the full drawing.
-async function fitDrawing(url, budget) {
-  if (url.length <= budget) return url;
-  const drawing = new Image();
-  drawing.src = url;
-  await drawing.decode();
+function fitDrawing(drawing, budget) {
+  if (drawing.src.length <= budget) return drawing.src;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   const longest = Math.max(drawing.naturalWidth, drawing.naturalHeight);
@@ -43,13 +70,8 @@ async function fitDrawing(url, budget) {
   throw new Error('The drawing and selection are too large. Try a simpler selection.');
 }
 
-// Leave room for the JSON and prompt under Vercel's request limit. Only compress
-// copies sent to the model. The base image must stay aligned with the full-size mask.
-export async function prepareEditImages(source, drawingSrc, mask) {
-  const budget = 4_400_000 - mask.length;
-  if (source.src.length + drawingSrc.length <= budget) {
-    return { image: source.src, originalImage: drawingSrc };
-  }
+// Only compress copies sent to the model. The base image must stay aligned with the full-size mask.
+function fitImages(source, drawing, budget) {
   const canvas = document.createElement('canvas');
   canvas.width = source.naturalWidth;
   canvas.height = source.naturalHeight;
@@ -58,7 +80,7 @@ export async function prepareEditImages(source, drawingSrc, mask) {
   // Preserve fine text on the drawing by trying a high-quality JPEG of the result first.
   const jpeg = canvas.toDataURL('image/jpeg', 0.97);
   const drawingBudget = Math.max(budget / 3, budget - Math.min(source.src.length, jpeg.length));
-  const originalImage = await fitDrawing(drawingSrc, drawingBudget);
+  const originalImage = fitDrawing(drawing, drawingBudget);
   const fits = url => url.length + originalImage.length <= budget;
   if (fits(source.src)) return { image: source.src, originalImage };
   if (fits(jpeg)) return { image: jpeg, originalImage };
@@ -67,6 +89,28 @@ export async function prepareEditImages(source, drawingSrc, mask) {
     if (fits(image)) return { image, originalImage };
   }
   throw new Error('This image and selection are too large. Try a simpler selection.');
+}
+
+export async function prepareEditImages(source, drawingSrc, { url, bounds }) {
+  // Leave room for the JSON and prompt under Vercel's request limit.
+  const budget = 4_400_000 - url.length;
+  const smallArea = bounds.right - bounds.left < 0.5 && bounds.bottom - bounds.top < 0.5;
+  let images = { image: source.src, originalImage: drawingSrc };
+  const needsCompression = source.src.length + drawingSrc.length > budget;
+  if (!smallArea && !needsCompression) return images;
+
+  const drawing = new Image();
+  drawing.src = drawingSrc;
+  await drawing.decode();
+  if (needsCompression) images = fitImages(source, drawing, budget);
+  if (smallArea) {
+    const detail = drawingDetail(drawing, bounds);
+    // The full drawing takes priority over the optional close-up.
+    if (images.image.length + images.originalImage.length + detail.length <= budget) {
+      images.drawingDetail = detail;
+    }
+  }
+  return images;
 }
 
 export async function applySelection(source, generatedUrl, mask) {

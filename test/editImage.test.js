@@ -4,11 +4,19 @@ import { binarizeMask, copySelectedPixels, prepareEditImages } from '../src/edit
 
 test('includes the unchanged drawing even after the colorized result has been edited', async () => {
   const drawing = 'data:image/png;base64,AA==';
-  const mask = 'data:image/png;base64,AQ==';
+  const mask = { url: 'data:image/png;base64,AQ==', bounds: { left: 0, top: 0, right: 1, bottom: 1 } };
   for (const src of ['data:image/png;base64,Ag==', 'data:image/png;base64,Aw==']) {
     const images = await prepareEditImages({ src }, drawing, mask);
     assert.deepEqual(images, { image: src, originalImage: drawing });
   }
+});
+
+test('maps the final selected pixels to the original drawing using fractional bounds', () => {
+  const data = new Uint8ClampedArray(8 * 4 * 4);
+  data[3] = 127; // outside the mask after binarization
+  data[4 * (1 * 8 + 6) + 3] = 128;
+  data[4 * (2 * 8 + 7) + 3] = 255;
+  assert.deepEqual(binarizeMask(data, 8), { left: 0.75, top: 0.25, right: 1, bottom: 0.75 });
 });
 
 test('converts selection opacity to a fully opaque binary PNG pixel buffer', () => {

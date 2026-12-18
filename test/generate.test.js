@@ -156,12 +156,30 @@ test('edits the current result with the original drawing as a read-only second i
   assert.equal(res.events.at(-1).image, png);
 });
 
+test('includes a selection close-up after the full drawing in the same edit request', async t => {
+  const calls = mockQueue(t);
+  const originalImage = 'data:image/png;base64,AA==';
+  const drawingDetail = 'data:image/png;base64,AQ==';
+  const res = await invoke({ ...body, originalImage, drawingDetail, mask: image });
+  assert.equal(res.code, 200);
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+  const input = JSON.parse(calls[0].body);
+  assert.deepEqual(input.image_urls, [image, originalImage, drawingDetail]);
+  assert.equal(input.mask_url, image);
+  assert.ok(input.prompt.startsWith(body.prompt));
+  assert.match(input.system_prompt, /close-up/);
+});
+
 test('rejects invalid drawing references before sending to fal', async t => {
   const calls = mockQueue(t);
   for (const originalImage of [null, '', {}, 'https://example.org/drawing.png', 'data:text/plain;base64,QQ==']) {
     assert.equal((await invoke({ ...body, mask: image, originalImage })).code, 400);
   }
   assert.equal((await invoke({ ...body, originalImage: image })).code, 400);
+  assert.equal((await invoke({ ...body, mask: image, drawingDetail: image })).code, 400);
+  assert.equal((await invoke({
+    ...body, mask: image, originalImage: image, drawingDetail: 'https://example.org/detail.png'
+  })).code, 400);
   assert.equal(calls.length, 0);
 });
 

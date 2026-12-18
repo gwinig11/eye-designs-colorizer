@@ -52,17 +52,25 @@ const LOCAL_EDIT_INSTRUCTIONS = `Edit only the masked area of Image 1, the curre
 
 const DRAWING_REFERENCE_INSTRUCTIONS = `Image 2 is the original black-and-white drawing, for reference only. When the user refers to the original, the upload, or the reference, use the corresponding details from Image 2 within the selected area of Image 1. Preserve the colorization unless the user asks otherwise. Do not restore unrelated details or combine the two images.`;
 
+const DETAIL_INSTRUCTIONS = `The last reference is a magnified detail of the original drawing at the selection. When asked to restore a detail, inspect this close-up first. Copy the actual shapes or text character by character, without inventing replacements. Use the surrounding colorized image to determine scale and placement.`;
+
 const isImageDataUrl = value => typeof value === 'string' &&
   /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(value);
 
 function buildSystemPrompt(mask, references) {
-  const instructions = mask ? LOCAL_EDIT_INSTRUCTIONS : SOURCE_INSTRUCTIONS;
-  if (!references.length) return instructions;
-  return instructions + '\n' + (mask ? DRAWING_REFERENCE_INSTRUCTIONS : REFERENCE_STYLE_INSTRUCTIONS);
+  if (!mask) return references.length
+    ? `${SOURCE_INSTRUCTIONS}\n${REFERENCE_STYLE_INSTRUCTIONS}`
+    : SOURCE_INSTRUCTIONS;
+  const instructions = [LOCAL_EDIT_INSTRUCTIONS];
+  if (references[0]) instructions.push(DRAWING_REFERENCE_INSTRUCTIONS);
+  if (references[1]) instructions.push(DETAIL_INSTRUCTIONS);
+  return instructions.join('\n');
 }
 
 const createEditInput = (prompt, image, references, mask) => ({
-  prompt,
+  prompt: mask && references[1]
+    ? prompt + '\nThe last input image shows the relevant part of the original drawing enlarged for clarity.'
+    : prompt,
   system_prompt: buildSystemPrompt(mask, references),
   image_urls: [image, ...references],
   ...(mask ? { mask_url: mask } : {}),
@@ -119,12 +127,15 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Missing FAL_KEY server environment variable.' });
   }
 
-  const { prompt, image, originalImage, mask, styleId, requestId, stream = false } = req.body || {};
+  const { prompt, image, originalImage, drawingDetail, mask, styleId, requestId, stream = false } = req.body || {};
   if (typeof prompt !== 'string' || !prompt.trim() || !isImageDataUrl(image)) {
     return res.status(400).json({ error: 'A prompt and an uploaded floorplan image are required.' });
   }
   if (originalImage !== undefined && (!mask || !isImageDataUrl(originalImage))) {
     return res.status(400).json({ error: 'An original drawing must be an uploaded image for a selected area.' });
+  }
+  if (drawingDetail !== undefined && (!originalImage || !isImageDataUrl(drawingDetail))) {
+    return res.status(400).json({ error: 'A close-up requires a valid original drawing and detail image.' });
   }
 
   if (mask !== undefined) {
@@ -158,7 +169,7 @@ export default async function handler(req, res) {
 
   try {
     // Older tabs can still submit a masked edit without the drawing.
-    const references = mask ? (originalImage ? [originalImage] : []) : await loadStyleReferences(styleId);
+    const references = mask ? [originalImage, drawingDetail].filter(Boolean) : await loadStyleReferences(styleId);
     const fal = createFalClient({ credentials: apiKey });
     console.log('[generate] start', {
       requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length, masked: Boolean(mask)
