@@ -79,7 +79,7 @@
   outline-offset: 2px;
 }
 
-.image-comparison svg {
+.image-comparison svg:not(.comparison-selection) {
   width: 17px;
   height: 17px;
   stroke: currentColor;
@@ -122,7 +122,8 @@
 .comparison-sheet:focus-visible { outline: 2px solid #72baff; outline-offset: -2px; }
 
 /* Clip the reference in viewport coordinates. Both images move under one divider. */
-.comparison-sheet img {
+.comparison-sheet img,
+.comparison-selection {
   position: absolute;
   width: var(--w);
   height: var(--h);
@@ -131,6 +132,23 @@
   transform: translate(calc(-1 * var(--pan-x)), calc(-1 * var(--pan-y)));
   object-fit: contain;
   pointer-events: none;
+}
+
+.comparison-selection {
+  --dot-spacing: 7px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 0 var(--dot-spacing);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .comparison-selection {
+    animation: selection-march 1.4s linear infinite;
+  }
+}
+
+@keyframes selection-march {
+  to { stroke-dashoffset: calc(-1 * var(--dot-spacing)); }
 }
 
 .comparison-reference {

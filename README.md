@@ -14,9 +14,9 @@ Brush over most of the object you want to change. The model uses the original dr
 
 Use **Single** to switch images or **Split view** to drag a divider across the edit. **Original** shows the uploaded drawing, **Before** shows the image just before this edit, and **After** shows the proposed change. Zoom and drag to inspect details. With the image focused, Space switches between the result and the selected reference.
 
-To fine-tune a preview, type a follow-up such as “A little lighter, with less blue” and choose **Refine** or press Cmd/Ctrl + Enter. Each refinement uses one generation. It starts from the selected **After** image and reuses the same highlight, erasures, original drawing and relevant prompt history. The arrows switch between the six most recent previews for free. **Before** shows the version used for that particular change.
+The dotted outline shows the selected area during review. To fine-tune that area, type a follow-up such as “A little lighter, with less blue” and choose **Refine area** or press Cmd/Ctrl + Enter. Each refinement uses up to one generation. It starts from the selected **After** image and reuses the same highlight, erasures, original drawing and relevant prompt history. The arrows switch between the six most recent previews for free. **Before** shows the version used for that particular change.
 
-Choose **Keep edit** to update the result and its downloads. **Compare** on an edited card also offers **Unedited**, the first colorized version. Comparing images uses no generation credits. To restore that version, reopen the editor, choose **Preview original result**, then **Keep edit**.
+Choose **Save edit** to update the result and its downloads. **Compare** on an edited card also offers **Unedited**, the first colorized version. Comparing images uses no generation credits. To restore that version, reopen the editor, choose **Preview original result**, then **Save edit**.
 
 To continue a saved edit, choose **Edit area** and then **Refine last edit**. The editor restores that result's selection. You can adjust it with Brush and Erase before submitting. Clear the selection to start a separate edit.
 

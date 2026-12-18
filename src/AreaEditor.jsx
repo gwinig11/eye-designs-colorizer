@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { applySelection, buildMask, prepareEditImages, tryWallColor } from './editImage';
 import { editRequest } from './editSession';
+import { selectionOutline } from './comparison';
 import ImageComparison from './ImageComparison';
 import ZoomSlider from './ZoomSlider';
 import './AreaEditor.css';
@@ -144,7 +145,7 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
     setFollowUp('');
   }
 
-  function keepEdit() {
+  function saveEdit() {
     const lastEdit = refining ? {
       strokes: history.current.slice(),
       instructions: preview.instructions
@@ -248,7 +249,8 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
         src = await applySelection(base, result, mask);
       }
       const next = {
-        src, bounds: mask.bounds, requestId, beforeSrc: base.src, instructions: request.instructions
+        src, bounds: mask.bounds, outline: preview?.outline ?? selectionOutline(mask.pixels),
+        requestId, beforeSrc: base.src, instructions: request.instructions
       };
       // Retain alternate takes, including when refining an earlier version.
       const recent = [...versions, next].slice(-MAX_PREVIEWS);
@@ -273,8 +275,9 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
       <header>
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
-          <p>{refining || (reuseLast && !preview)
-            ? 'Each follow-up edits the same area and uses up to one generation.'
+          <p>{refining
+            ? 'Each refinement uses up to one generation.'
+            : reuseLast && !preview ? 'Refine the blue selection or adjust it with the brush. Each refinement uses up to one generation.'
             : preview ? 'Compare with the original drawing or the version before this edit.' : 'Brush over the area and describe the change.'}</p>
         </div>
         {versions.length > 1 && (
@@ -290,7 +293,8 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
       </header>
       {preview ? (
         <ImageComparison slot={{ ...slot, src: preview.beforeSrc || slot.src }} preview={preview.src}
-          revision={preview.requestId} bounds={preview.bounds} initialZoom={zoom} />
+          revision={preview.requestId} bounds={preview.bounds} initialZoom={zoom}
+          outline={preview.outline} />
       ) : (
         <div className="edit-toolbar">
           <div className="edit-group">
@@ -336,8 +340,16 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
       {error && <p role="alert">{error}</p>}
       {(!preview || refining) && (
         <form onSubmit={submit} className={refining ? 'edit-follow-up' : undefined}>
-          <textarea rows={refining ? 1 : 2} aria-label={refining ? 'Follow-up instructions' : 'Edit instructions'}
-            placeholder={refining || reuseLast ? 'Fine-tune this area, e.g. Make it a little lighter' : 'Describe what you’d like to change…'}
+          {refining && (
+            <label className="refine-scope" htmlFor="edit-instructions">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <rect x="2" y="2" width="16" height="16" rx="3" />
+              </svg>
+              Outlined area only
+            </label>
+          )}
+          <textarea id="edit-instructions" rows={refining ? 1 : 2} aria-label={refining ? undefined : 'Edit instructions'}
+            placeholder={refining || reuseLast ? 'e.g. Make it a little lighter' : 'Describe what you’d like to change…'}
             value={instructions} disabled={busy} maxLength={2000}
             onChange={e => (refining ? setFollowUp : setPrompt)(e.target.value)}
             onKeyDown={e => {
@@ -350,14 +362,14 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
             aria-keyshortcuts="Meta+Enter Control+Enter" title="Submit with ⌘ Enter or Ctrl Enter"
             disabled={!ready || !hasArea || !instructions.trim() || busy} aria-live="polite">
             {busy && <span className="spinner" aria-hidden="true" />}
-            {progress || (refining || reuseLast ? 'Refine' : 'Apply edit')}
+            {progress || (refining || reuseLast ? 'Refine area' : 'Apply edit')}
           </button>
         </form>
       )}
       {preview && (
         <footer>
           <button disabled={busy} onClick={backToSelection}>Back to selection</button>
-          <button className="edit-primary" disabled={busy} onClick={keepEdit}>Keep edit</button>
+          <button className="edit-primary" disabled={busy} onClick={saveEdit}>Save edit</button>
         </footer>
       )}
       {slot.initialResultSrc && !locked && (

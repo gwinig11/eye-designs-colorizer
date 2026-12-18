@@ -255,6 +255,9 @@ body:has(.image-dialog[open]) {
   padding: 0;
 }
 
+/* Let the dialog scroll before the preview can cover the refinement controls. */
+.area-editor .image-comparison { min-height: auto; }
+
 .area-editor .edit-follow-up {
   flex-direction: row;
   align-items: stretch;
@@ -262,6 +265,26 @@ body:has(.image-dialog[open]) {
   background: #222;
   border-radius: 12px;
   padding: 6px;
+}
+
+.edit-follow-up .refine-scope {
+  align-self: center;
+  gap: 8px;
+  padding: 2px 15px 2px 9px;
+  border-right: 1px solid #505055;
+  font-size: .82rem;
+  font-weight: 600;
+  cursor: text;
+}
+
+.refine-scope svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0 4;
 }
 
 .area-editor textarea:focus,
@@ -314,6 +337,12 @@ body:has(.image-dialog[open]) {
   .image-dialog form { flex-direction: column; align-items: stretch; }
   .image-dialog textarea { font-size: 16px; flex: auto; }
   .image-dialog .edit-primary { padding: 9px; }
+  .area-editor .edit-follow-up { flex-wrap: wrap; row-gap: 2px; }
+  .edit-follow-up .refine-scope {
+    flex-basis: 100%;
+    padding-block: 5px 0;
+    border-right: none;
+  }
   .area-editor .edit-refine { padding-inline: 12px; }
   .area-editor header:has(.edit-versions) { flex-wrap: wrap; gap: 6px; }
   .area-editor header:has(.edit-versions) > div:first-child { display: contents; }
@@ -334,4 +363,10 @@ body:has(.image-dialog[open]) {
 @media (max-width: 700px) and (max-height: 620px) {
   .area-editor[open] { padding: 8px; gap: 6px; }
   .edit-stage { min-height: 120px; }
+}
+
+@media (max-height: 500px) {
+  .area-editor[open] { height: 100dvh; padding: 8px; gap: 6px; }
+  .area-editor .image-comparison { gap: 6px; }
+  .area-editor .compare-stage { min-height: 120px; }
 }

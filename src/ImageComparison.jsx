@@ -12,7 +12,7 @@ function centerOf(bounds) {
 }
 
 // Keep the coordinate system fixed on the colorized image while swapping versions.
-export default function ImageComparison({ slot, preview, revision, bounds = slot.editBounds, initialZoom = 1 }) {
+export default function ImageComparison({ slot, preview, revision, bounds = slot.editBounds, initialZoom = 1, outline }) {
   const [split, setSplit] = useState(false);
   // Reveal a new refinement without losing the current zoom, pan or divider.
   const [view, setView] = useState({ id: 'result', revision });
@@ -150,6 +150,12 @@ export default function ImageComparison({ slot, preview, revision, bounds = slot
             <div className="comparison-reference">
               <img src={comparison.src} alt={comparison.alt} draggable="false" />
             </div>
+          )}
+          {outline && (
+            <svg className="comparison-selection" viewBox={outline.viewBox} aria-hidden="true">
+              <path d={outline.path} vectorEffect="non-scaling-stroke" stroke="#101722" strokeWidth="4" />
+              <path d={outline.path} vectorEffect="non-scaling-stroke" stroke="#fff" strokeWidth="2.3" />
+            </svg>
           )}
           {split && (
             <>
