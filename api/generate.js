@@ -79,6 +79,7 @@ const createEditInput = (prompt, image, references, mask, selectionGuide) => ({
   num_images: 1,
   limit_generations: true,
   aspect_ratio: 'auto',
+  thinking_level: mask ? 'medium' : 'high',
   resolution: RESOLUTION,
   output_format: 'png',
   background: 'opaque',

@@ -1,6 +1,6 @@
 # Eye Designs Colorizer
 
-The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit on fal.ai](https://fal.ai/models/google/nano-banana-3/edit/api). Each Colorize click submits four separate 2K edits. Each finished PNG appears in its own card. Aspen Quick Ship also sends the two bundled material references, after the original image.
+The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit on fal.ai](https://fal.ai/models/google/nano-banana-3/edit/api). Each Colorize click submits four separate 2K requests with high reasoning. Targeted AI edits and refinements use medium reasoning at the same resolution. Each finished PNG appears in its own card. Aspen Quick Ship also sends the two bundled material references, after the original image.
 
 ## Edit a result
 

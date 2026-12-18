@@ -59,6 +59,7 @@ test('submits a single opaque PNG edit and returns the existing JSON format', as
   assert.deepEqual(input.image_urls, [image]);
   assert.equal(input.prompt, body.prompt);
   assert.equal(input.aspect_ratio, 'auto');
+  assert.equal(input.thinking_level, 'high');
   assert.equal(input.resolution, '2K');
   assert.equal(input.output_format, 'png');
   assert.equal(input.num_images, 1);
@@ -77,6 +78,7 @@ test('streams the final Aspen PNG and orders the source before both material ref
   assert.equal(res.code, 200);
   const input = JSON.parse(calls[0].body);
   assert.match(input.system_prompt, /Image 1 only/);
+  assert.equal(input.thinking_level, 'high');
   assert.equal(input.image_urls.length, 3);
   assert.equal(input.image_urls[0], image);
   for (const [i, name] of ['showroom.png', 'display-detail.png'].entries()) {
@@ -150,6 +152,9 @@ test('requires an exact match to the drawing even when the user only requests a 
   assert.match(input.system_prompt, /tile size, spacing and hatch direction/);
   assert.doesNotMatch(input.system_prompt, /location guide|Image 3/);
   assert.doesNotMatch(input.system_prompt, /Aspen|material\/color samples/);
+  assert.equal(input.thinking_level, 'medium');
+  assert.equal(input.resolution, '2K');
+  assert.equal(input.output_format, 'png');
   assert.equal(input.num_images, 1);
   assert.equal(res.events.at(-1).image, png);
 });
@@ -180,6 +185,7 @@ test('separates the exact highlight from the wider mask with or without a detail
     const input = JSON.parse(calls.findLast(call => call.method === 'POST').body);
     assert.deepEqual(input.image_urls, [image, originalImage, drawingDetail, selectionGuide].filter(Boolean));
     assert.equal(input.mask_url, mask);
+    assert.equal(input.thinking_level, 'medium');
     assert.match(input.system_prompt, /White marks the user's exact highlight/);
     assert.match(input.system_prompt, /missed gaps and edges of that same object or surface/);
     assert.match(input.system_prompt, /Leave neighboring objects/);
