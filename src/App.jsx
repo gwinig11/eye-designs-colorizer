@@ -153,8 +153,9 @@ ${style.promptText}
 
 const NUM_VARIATIONS = 4;
 
-const createEmptyResultSlots = () => Array.from({ length: NUM_VARIATIONS }, (_, id) => ({
+const createEmptyResultSlots = (drawingSrc) => Array.from({ length: NUM_VARIATIONS }, (_, id) => ({
   id,
+  drawingSrc,
   src: "",
   status: "pending"
 }));
@@ -382,7 +383,8 @@ function App() {
     () => resultSlots.filter((slot) => slot.src).map((slot) => slot.src),
     [resultSlots]
   );
-  const lightboxResultSrc = resultSlots[lightboxIndex]?.src || "";
+  const lightboxSlot = resultSlots[lightboxIndex];
+  const lightboxResultSrc = lightboxSlot?.src || "";
   const hasMultiplePreviewableResults = resultImages.length > 1;
 
   useEffect(() => {
@@ -611,7 +613,8 @@ function App() {
     window.scrollTo({ top: 0 });
     const requestStartTime = new Date().toISOString();
     const generationId = `gen-${Date.now().toString(36)}`;
-    const slots = createEmptyResultSlots();
+    // Keep the drawing used for this batch even if the upload is later replaced or rotated.
+    const slots = createEmptyResultSlots(imagePreview);
     const style = STYLES[selectedStyleIndex];
     const instructions = specialInstructions.trim();
     const prompt = buildColorizationPrompt(style) +
@@ -1022,7 +1025,7 @@ function App() {
         )}
 
         {/* Lightbox Modal */}
-        {lightboxIndex !== null && (showOriginalCompare ? imagePreview : lightboxResultSrc) && (
+        {lightboxResultSrc && (
           <div className="lightbox-overlay" onClick={closeLightbox}>
 
             {hasMultiplePreviewableResults && (
@@ -1038,7 +1041,7 @@ function App() {
 
               <div className="compare-stage">
                 <img
-                  src={showOriginalCompare ? imagePreview : lightboxResultSrc}
+                  src={showOriginalCompare ? lightboxSlot.drawingSrc : lightboxResultSrc}
                   alt={showOriginalCompare ? "Original uploaded floorplan" : `Colorized output ${lightboxIndex + 1}`}
                   className="lightbox-img"
                 />
@@ -1094,8 +1097,8 @@ function App() {
             onClose={() => setEditIndex(null)}
             onSave={(src) => {
               const slot = resultSlots[editIndex];
-              const original = slot.originalSrc || slot.src;
-              updateResultSlot(editIndex, { src, originalSrc: original === src ? null : original });
+              const initialResult = slot.initialResultSrc || slot.src;
+              updateResultSlot(editIndex, { src, initialResultSrc: initialResult === src ? null : initialResult });
               setEditIndex(null);
             }}
           />

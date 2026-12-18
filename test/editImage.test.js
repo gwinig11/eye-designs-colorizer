@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binarizeMask, copySelectedPixels } from '../src/editImage.js';
+import { binarizeMask, copySelectedPixels, prepareEditImages } from '../src/editImage.js';
+
+test('includes the unchanged drawing even after the colorized result has been edited', async () => {
+  const drawing = 'data:image/png;base64,AA==';
+  const mask = 'data:image/png;base64,AQ==';
+  for (const src of ['data:image/png;base64,Ag==', 'data:image/png;base64,Aw==']) {
+    const images = await prepareEditImages({ src }, drawing, mask);
+    assert.deepEqual(images, { image: src, originalImage: drawing });
+  }
+});
 
 test('converts selection opacity to a fully opaque binary PNG pixel buffer', () => {
   const data = new Uint8ClampedArray([0, 138, 237, 127, 0, 138, 237, 128]);

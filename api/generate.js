@@ -48,13 +48,22 @@ function pngDimensions(url) {
   return width && height ? `${width}x${height}` : null;
 }
 
-const LOCAL_EDIT_INSTRUCTIONS = `Edit only the masked area of the supplied image as requested. Match the surrounding perspective, line weight, material scale and lighting. Keep all other details unchanged. Preserve the exact framing, proportions and dimensions. Return the complete image.`;
+const LOCAL_EDIT_INSTRUCTIONS = `Edit only the masked area of Image 1, the current colorized result. Match the surrounding perspective, line weight, material scale and lighting. Keep all other details and prior edits unchanged. Preserve the exact framing, proportions and dimensions. Return the complete edited Image 1.`;
+
+const DRAWING_REFERENCE_INSTRUCTIONS = `Image 2 is the original black-and-white drawing, for reference only. When the user refers to the original, the upload, or the reference, use the corresponding details from Image 2 within the selected area of Image 1. Preserve the colorization unless the user asks otherwise. Do not restore unrelated details or combine the two images.`;
+
+const isImageDataUrl = value => typeof value === 'string' &&
+  /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(value);
+
+function buildSystemPrompt(mask, references) {
+  const instructions = mask ? LOCAL_EDIT_INSTRUCTIONS : SOURCE_INSTRUCTIONS;
+  if (!references.length) return instructions;
+  return instructions + '\n' + (mask ? DRAWING_REFERENCE_INSTRUCTIONS : REFERENCE_STYLE_INSTRUCTIONS);
+}
 
 const createEditInput = (prompt, image, references, mask) => ({
   prompt,
-  system_prompt: mask ? LOCAL_EDIT_INSTRUCTIONS : references.length
-    ? `${SOURCE_INSTRUCTIONS}\n${REFERENCE_STYLE_INSTRUCTIONS}`
-    : SOURCE_INSTRUCTIONS,
+  system_prompt: buildSystemPrompt(mask, references),
   image_urls: [image, ...references],
   ...(mask ? { mask_url: mask } : {}),
   num_images: 1,
@@ -110,10 +119,12 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Missing FAL_KEY server environment variable.' });
   }
 
-  const { prompt, image, mask, styleId, requestId, stream = false } = req.body || {};
-  if (typeof prompt !== 'string' || !prompt.trim() ||
-      typeof image !== 'string' || !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+=*$/i.test(image)) {
+  const { prompt, image, originalImage, mask, styleId, requestId, stream = false } = req.body || {};
+  if (typeof prompt !== 'string' || !prompt.trim() || !isImageDataUrl(image)) {
     return res.status(400).json({ error: 'A prompt and an uploaded floorplan image are required.' });
+  }
+  if (originalImage !== undefined && (!mask || !isImageDataUrl(originalImage))) {
+    return res.status(400).json({ error: 'An original drawing must be an uploaded image for a selected area.' });
   }
 
   if (mask !== undefined) {
@@ -146,7 +157,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const references = mask ? [] : await loadStyleReferences(styleId);
+    // Older tabs can still submit a masked edit without the drawing.
+    const references = mask ? (originalImage ? [originalImage] : []) : await loadStyleReferences(styleId);
     const fal = createFalClient({ credentials: apiKey });
     console.log('[generate] start', {
       requestId: id, model: IMAGE_MODEL, resolution: RESOLUTION, referenceCount: references.length, masked: Boolean(mask)

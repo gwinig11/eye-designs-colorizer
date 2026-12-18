@@ -21,18 +21,50 @@ export function buildMask(overlay) {
   return { pixels, url: canvas.toDataURL('image/png') };
 }
 
-// Large 2K PNGs can exceed the hosting request limit after base64 encoding.
-// Only compress the model input. Keep the original for the final composite.
-export function prepareEditSource(source, mask) {
-  const fits = url => url.length + mask.length < 4_400_000;
-  if (fits(source.src)) return source.src;
+// The reference can be smaller than the result, but must retain the full drawing.
+async function fitDrawing(url, budget) {
+  if (url.length <= budget) return url;
+  const drawing = new Image();
+  drawing.src = url;
+  await drawing.decode();
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const longest = Math.max(drawing.naturalWidth, drawing.naturalHeight);
+  for (let edge = Math.min(3072, longest); edge >= 512; edge *= 0.75) {
+    const scale = edge / longest;
+    canvas.width = Math.max(1, Math.round(drawing.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(drawing.naturalHeight * scale));
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(drawing, 0, 0, canvas.width, canvas.height);
+    const jpeg = canvas.toDataURL('image/jpeg', 0.92);
+    if (jpeg.length <= budget) return jpeg;
+  }
+  throw new Error('The drawing and selection are too large. Try a simpler selection.');
+}
+
+// Leave room for the JSON and prompt under Vercel's request limit. Only compress
+// copies sent to the model. The base image must stay aligned with the full-size mask.
+export async function prepareEditImages(source, drawingSrc, mask) {
+  const budget = 4_400_000 - mask.length;
+  if (source.src.length + drawingSrc.length <= budget) {
+    return { image: source.src, originalImage: drawingSrc };
+  }
   const canvas = document.createElement('canvas');
   canvas.width = source.naturalWidth;
   canvas.height = source.naturalHeight;
   canvas.getContext('2d').drawImage(source, 0, 0);
-  for (const quality of [0.97, 0.90, 0.78, 0.6]) {
-    const url = canvas.toDataURL('image/jpeg', quality);
-    if (fits(url)) return url;
+
+  // Preserve fine text on the drawing by trying a high-quality JPEG of the result first.
+  const jpeg = canvas.toDataURL('image/jpeg', 0.97);
+  const drawingBudget = Math.max(budget / 3, budget - Math.min(source.src.length, jpeg.length));
+  const originalImage = await fitDrawing(drawingSrc, drawingBudget);
+  const fits = url => url.length + originalImage.length <= budget;
+  if (fits(source.src)) return { image: source.src, originalImage };
+  if (fits(jpeg)) return { image: jpeg, originalImage };
+  for (const quality of [0.90, 0.78, 0.6]) {
+    const image = canvas.toDataURL('image/jpeg', quality);
+    if (fits(image)) return { image, originalImage };
   }
   throw new Error('This image and selection are too large. Try a simpler selection.');
 }

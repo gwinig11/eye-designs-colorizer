@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { applySelection, buildMask, prepareEditSource } from './editImage';
+import { applySelection, buildMask, prepareEditImages } from './editImage';
 import './AreaEditor.css';
 
 function draw(ctx, stroke) {
@@ -174,9 +174,9 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
     setProgress('Editing…');
     try {
       const mask = buildMask(overlay.current);
-      const image = prepareEditSource(source.current, mask.url);
+      const images = await prepareEditImages(source.current, slot.drawingSrc, mask.url);
       const result = await generate({
-        image, mask: mask.url, prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
+        ...images, mask: mask.url, prompt: prompt.trim(), requestId: 'edit-' + crypto.randomUUID()
       }, status => setProgress(status === 'queued' ? 'Queued…' : 'Editing…'));
       setPreview(await applySelection(source.current, result, mask.pixels));
       setBefore(false);
@@ -193,7 +193,7 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
       <header>
         <div>
           <h2 id="edit-title">{preview ? 'Review edit' : 'Edit area'} · Result {index + 1}</h2>
-          <p>{preview ? 'Compare the change before keeping it.' : 'Mark the area in blue, then describe what to change.'}</p>
+          <p>{preview ? 'Compare the change before keeping it.' : 'Mark the area in blue, then describe the change. You can refer to the original drawing.'}</p>
         </div>
         <button type="button" aria-label="Close editor" disabled={busy} onClick={onClose}>✕</button>
       </header>
@@ -259,8 +259,8 @@ export default function AreaEditor({ slot, index, generate, onSave, onClose }) {
           </button>
         </form>
       )}
-      {slot.originalSrc && !locked && (
-        <button className="edit-reset" onClick={() => { setPreview(slot.originalSrc); setBefore(false); }}>
+      {slot.initialResultSrc && !locked && (
+        <button className="edit-reset" onClick={() => { setPreview(slot.initialResultSrc); setBefore(false); }}>
           Preview original result
         </button>
       )}

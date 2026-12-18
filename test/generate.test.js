@@ -120,7 +120,7 @@ test('reports billing failures without exposing raw provider data or retrying', 
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
-test('edits only the supplied result, without reapplying the full style', async t => {
+test('keeps older edit requests working without inventing a drawing reference', async t => {
   const calls = mockQueue(t);
   const res = await invoke({ ...body, mask: image, styleId: 'aspen-quick-ship', stream: true });
   const [submit] = calls;
@@ -131,9 +131,38 @@ test('edits only the supplied result, without reapplying the full style', async 
   assert.equal(input.mask_url, image);
   assert.equal(input.prompt, body.prompt);
   assert.match(input.system_prompt, /only the masked area/);
-  assert.doesNotMatch(input.system_prompt, /Aspen/);
+  assert.doesNotMatch(input.system_prompt, /Aspen|Image 2/);
   assert.equal(input.num_images, 1);
   assert.equal(res.events.at(-1).image, png);
+});
+
+test('edits the current result with the original drawing as a read-only second image', async t => {
+  const calls = mockQueue(t);
+  const originalImage = 'data:image/jpeg;base64,/9j/2Q==';
+  const prompt = 'Restore the sign from the original drawing.';
+  const res = await invoke({
+    ...body, prompt, originalImage, mask: image, styleId: 'aspen-quick-ship', stream: true
+  });
+  assert.equal(res.code, 200);
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+  const input = JSON.parse(calls[0].body);
+  assert.deepEqual(input.image_urls, [image, originalImage]);
+  assert.equal(input.mask_url, image);
+  assert.equal(input.prompt, prompt);
+  assert.match(input.system_prompt, /masked area of Image 1/);
+  assert.match(input.system_prompt, /Image 2 is the original black-and-white drawing, for reference only/);
+  assert.doesNotMatch(input.system_prompt, /Aspen|material\/color samples/);
+  assert.equal(input.num_images, 1);
+  assert.equal(res.events.at(-1).image, png);
+});
+
+test('rejects invalid drawing references before sending to fal', async t => {
+  const calls = mockQueue(t);
+  for (const originalImage of [null, '', {}, 'https://example.org/drawing.png', 'data:text/plain;base64,QQ==']) {
+    assert.equal((await invoke({ ...body, mask: image, originalImage })).code, 400);
+  }
+  assert.equal((await invoke({ ...body, originalImage: image })).code, 400);
+  assert.equal(calls.length, 0);
 });
 
 test('rejects invalid or mismatched masks without falling back to an unmasked request', async t => {

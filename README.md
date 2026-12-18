@@ -6,7 +6,9 @@ The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit o
 
 Choose **Edit area** below a result or in Compare. Use Brush or Rectangle to mark one or more regions. Erase, Undo and Clear adjust the selection. Zoom in and use Pan for small details.
 
-Enter the change and choose **Apply edit**. Each application sends one masked request to fal using the current result. The browser copies only selected pixels from the response. Compare Before and After, then choose **Keep edit** to update that result and its downloads. To revert, reopen the editor, choose **Preview original result**, then **Keep edit**.
+Enter the change and choose **Apply edit**. You can write “Restore the lettering from the original drawing and keep the wall blue.” Each edit sends one masked request to fal with the current colorized result and the original black-and-white drawing for that batch. The same drawing stays attached across edits, even if you rotate or replace the upload. Large images may be compressed for the request.
+
+The browser copies only selected pixels from the response. Compare Before and After, then choose **Keep edit** to update that result and its downloads. To revert, reopen the editor, choose **Preview original result**, then **Keep edit**. This restores the first colorized result.
 
 Edits stay in the current tab until a refresh or a new batch. Download them to keep a copy. The Airtable log of the initial batch stays unchanged.
 
