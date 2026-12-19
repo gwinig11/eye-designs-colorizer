@@ -62,7 +62,7 @@ All exposed horizontal tops, caps, and cut faces of the cutaway walls must be wh
 CORE MATERIALS / COLORS
 Existing millwork, display backing panels, laminate shelving, cabinet doors, drawer fronts, reception desks, and dispensing tables: Nevamar Zebrano White laminate, a white base with very subtle pale gray linear wood grain. The finish must read as white textured wood, not beige oak, yellow wood, dark zebra stripes, marble, or glossy painted white. Keep the laminate consistent across these existing surfaces.
 Existing cabinet pulls, handles, metal legs, and metal display-case frames: matte or satin black. Apply black only to hardware and metal supports already visible in the original; preserve their exact shape and thickness. Do not extend black onto wall tops, wall caps, or cut faces. Do not add handles, legs, outlines, trim, or framing to suggest hardware.
-Floors: pale washed ash-gray wood with a balanced neutral undertone and soft natural grain; avoid yellow oak, golden tan, or a beige wash. Keep the floor lighter and less contrasty than the accent walls. Retain existing floor seams without adding new ones. Do not copy the reference's rugs, herringbone pattern, or new floor zones unless those elements already exist in the source. Existing glass and mirrors: retain their original transparency and reflections; no wood grain or colored fill on glass. Existing upholstered seat surfaces may use muted deep sage/gray-green or subdued teal like the reference; other seating stays light gray or off-white. Do not add upholstery to wire, mesh, or open-frame chairs, or fill their openings.
+Wood and vinyl plank flooring: pale washed ash-gray wood with a balanced neutral undertone and soft natural grain; avoid yellow oak, golden tan, or a beige wash. Keep the plank flooring lighter and less contrasty than the accent walls. Retain existing floor seams without adding new ones. Do not copy the reference's rugs, herringbone pattern, or new floor zones unless those elements already exist in the source. Existing glass and mirrors: retain their original transparency and reflections; no wood grain or colored fill on glass. Existing upholstered seat surfaces may use muted deep sage/gray-green or subdued teal like the reference; other seating stays light gray or off-white. Do not add upholstery to wire, mesh, or open-frame chairs, or fill their openings.
 TEXTURE / GEOMETRY RULES
 On WHITE CABINETRY, suggest the Zebrano texture through faint pale-gray grain following the existing surface perspective. Keep it much quieter than the feature-wall wood; no dark stripes, knots, added seams, grooves, or borders on cabinetry. In small or distant laminate regions, use a continuous white / pale gray fill. The feature-wall texture permission does not extend to furniture, glass, the page background, or the title block. Preserve all original architectural outlines and object geometry.
 EXISTING ELEMENTS ONLY
@@ -89,6 +89,12 @@ Take the provided black-and-white floorplan or 3D render of an Eye Doctors offic
 * **No existing lines or details may be altered, enhanced, thickened, or stylized**
 * **${style.allowFeatureWallTexture ? 'Do not redesign, repair, or reinterpret the architecture; only the specified color and surface-finish changes are allowed' : 'No interpretation, cleanup, or improvement is allowed'}**
  
+**FLOORING — READ BEFORE REMOVING PLAN NOTES**
+
+* Before erasing labels, trace each flooring boundary in Image 1 and identify the finish on each side from the labels and hatching. These take priority over the style's default flooring.
+* If the storefront or waiting area has a band of squares with alternating parallel lines, color only those squares as medium-gray carpet. Follow the existing hatch tile by tile, turning the ribbing 90° where drawn. Preserve the grid scale, perspective and partial tiles. Align the grid across columns and chairs without restarting it.
+* Stop the carpet at the hatch perimeter. Where VINYL PLANK appears between the carpet and front glass, preserve that entire strip of plank flooring under the window seats. Keep any TILE FLOOR at the entrance separate. Never infer carpet from seating alone.
+
 **CRITICAL:**
 
 * Each enclosed region must remain a **${style.allowFeatureWallTexture ? 'single physical surface with its original extent and boundaries' : 'single uninterrupted area'}**
@@ -97,11 +103,12 @@ Take the provided black-and-white floorplan or 3D render of an Eye Doctors offic
 * **Do NOT add light fixtures, or any element not in the original**
 * **Do NOT add any new objects, including plants, furniture, decor, people, equipment, signage, labels, icons, or logos**
 * **Do NOT generate fake text, pseudo-text, blurry labels, shadow text, or duplicate labels**
-* **Remove architectural annotations and plan labels overlaid on the floorplan itself (e.g., material notes, room labels, dimension text, and construction notes such as "Vinyl Plank"). NEVER remove any part of the logo/title block, including its sheet and drawing numbers.**
+* **Remove architectural annotations and plan labels overlaid on the floorplan itself (e.g., material notes, room labels, dimension text, and construction notes). Preserve the floor seams and pattern hatching. NEVER remove any part of the logo/title block, including its sheet and drawing numbers.**
 * **Wall displays are almost always *Frame Dispalys* do not turn them into plants. This is an eye doctors office.
 
 
 * **Preserve environmental signage that is physically part of the space (e.g., wall-mounted signage, branding, names like "Vision Center") AND all original logo/title blocks and their text.**
+* **Match all artwork and posters to Image 1 exactly. Preserve the picture inside each frame without blanking it out or replacing it.**
 
 ${style.allowFeatureWallTexture ? 'Any new architectural separation or edge is incorrect. Only the specified flat feature-wall finish may introduce grain and board seams within an unchanged wall face.' : 'If any new visual separation or edge appears that is not in the original, the result is incorrect.'}
 
@@ -146,7 +153,7 @@ ${style.promptText}
 
 ### **FINAL VALIDATION**
 
-* When the original shows a strip of squares with alternating hatch directions along the front windows or waiting area, render the full strip as medium-gray carpet tiles. Match the drawn grid, tile sizes and perspective exactly. Follow each square's parallel lines with subtle carpet ribbing, alternating 90 degrees as drawn. Preserve the pattern around columns and under seating, keeping it distinct from adjacent vinyl plank and entry tile.
+* Where a storefront is visible, compare the floor to Image 1 from the glass inward. Verify the sequence and widths of finishes, the carpet row and column counts, and the hatch direction in each square.
 * The result must look like **${style.allowFeatureWallTexture ? 'color and specified finishes' : 'color'} applied only to the original architectural surfaces on a fully opaque, solid white page**
 * **${style.allowFeatureWallTexture ? 'Every region retains its original shape and boundaries. Specified feature-wall grain and board seams may be visible only as surface texture; all other regions keep continuous fills without new edges.' : 'Every region = one continuous fill (no internal variation that creates edges)'}**
 * **The surrounding background must be solid white (#FFFFFF), with no transparency, checkerboard pattern, gray fill, texture, or gradient**
