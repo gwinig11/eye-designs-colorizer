@@ -13,6 +13,7 @@
   "dependencies": {
     "@fal-ai/client": "^1.11.0",
     "fflate": "^0.8.3",
+    "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.7.284",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"

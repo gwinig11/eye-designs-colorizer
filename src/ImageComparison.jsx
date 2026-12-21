@@ -181,6 +181,26 @@ export default function ImageComparison({ slot, preview, revision, bounds = slot
 export function ResultViewer({ slot, index, canNavigate, onNavigate, onClose, onEdit, onDownload }) {
   const dialog = useRef(null);
 
+  const downloadButton = useRef(null);
+  const [formatsOpen, setFormatsOpen] = useState(false);
+  const [downloading, setDownloading] = useState(null);
+  const [downloadError, setDownloadError] = useState('');
+
+  async function download(format) {
+    setFormatsOpen(false);
+    downloadButton.current.focus();
+    setDownloading(format);
+    setDownloadError('');
+    try {
+      await onDownload(format);
+    } catch (error) {
+      console.error('Download failed', error);
+      setDownloadError(`Could not download the ${format.toUpperCase()}. Please try again.`);
+    } finally {
+      setDownloading(null);
+    }
+  }
+
   useLayoutEffect(() => {
     const modal = dialog.current;
     modal.showModal();
@@ -226,11 +246,44 @@ export function ResultViewer({ slot, index, canNavigate, onNavigate, onClose, on
             Edit area
           </button>
         )}
-        <button className="edit-primary" onClick={onDownload} title="Download the current colorized result">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" /></svg>
-          Download
-        </button>
+        <div className="result-downloads"
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setFormatsOpen(false);
+          }}
+          onKeyDown={event => {
+            if (formatsOpen && event.key === 'Escape') {
+              event.preventDefault();
+              setFormatsOpen(false);
+              downloadButton.current.focus();
+            }
+          }}>
+          <button className="edit-primary" ref={downloadButton} aria-expanded={formatsOpen}
+            aria-controls="download-formats" aria-disabled={!!downloading}
+            onClick={event => {
+              event.currentTarget.focus();
+              if (!downloading) setFormatsOpen(open => !open);
+            }}>
+            {downloading ? <span className="spinner" /> : (
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" /></svg>
+            )}
+            {downloading ? 'Saving…' : 'Download'}
+            <svg className="download-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 12 5-5 5 5" /></svg>
+          </button>
+          {/* Keep focus inside the disclosure until the format click fires in Safari. */}
+          <div id="download-formats" role="group" aria-label="Download format" hidden={!formatsOpen}
+            onMouseDown={event => event.preventDefault()}>
+            <button onClick={() => download('png')} aria-label="Download PNG">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="2"/><circle cx="7" cy="8" r="1.5"/><path d="m4 17 8-8 6 6"/></svg>
+              PNG <span>Image</span>
+            </button>
+            <button onClick={() => download('pdf')} aria-label="Download PDF">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h8l4 4v12H4zM11 2v5h5M7 11h6m-6 3h4"/></svg>
+              PDF <span>US Letter</span>
+            </button>
+          </div>
+        </div>
       </footer>
+      {downloadError && <p role="alert">{downloadError}</p>}
     </dialog>
   );
 }

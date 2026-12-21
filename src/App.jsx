@@ -457,14 +457,15 @@ function App() {
     setLightboxIndex(ready[(position + step + ready.length) % ready.length]);
   };
 
-  const handleDownload = (dataUrl, filename) => {
-    try {
-      const mime = dataUrl.split(',')[0].match(/:(.*?);/)[1];
-      const blob = new Blob([imageBytesFromDataUrl(dataUrl)], { type: mime });
-      downloadBlob(blob, filename || 'download.png');
-    } catch (err) {
-      console.error("Failed to download image:", err);
-      setErrorMsg("Failed to download the image.");
+  const handleDownload = async (format) => {
+    const bytes = imageBytesFromDataUrl(lightboxSlot.src);
+    const name = `colorized_floorplan_v${lightboxIndex + 1}`;
+    if (format === 'pdf') {
+      const { createResultPdf } = await import('./resultPdf');
+      const pdf = await createResultPdf(bytes);
+      downloadBlob(new Blob([pdf], { type: 'application/pdf' }), `${name}.pdf`);
+    } else {
+      downloadBlob(new Blob([bytes], { type: 'image/png' }), `${name}.png`);
     }
   };
 
@@ -906,7 +907,7 @@ function App() {
             canNavigate={resultImages.length > 1} onNavigate={navigateResult}
             onClose={() => setLightboxIndex(null)}
             onEdit={isGenerating ? null : () => setEditIndex(lightboxIndex)}
-            onDownload={() => handleDownload(lightboxSlot.src, `colorized_floorplan_v${lightboxIndex + 1}.png`)}
+            onDownload={handleDownload}
           />
         )}
 

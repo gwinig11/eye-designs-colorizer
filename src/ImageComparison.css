@@ -242,8 +242,44 @@
 
 .result-navigation h2 { margin-inline: 6px; }
 .result-viewer .result-navigation button { width: 36px; padding: 0; }
-.result-viewer footer button { padding: 12px 20px; }
-.result-viewer footer .edit-primary { margin-left: auto; }
+.result-viewer footer button { padding: 8px 13px; min-width: 0; }
+.result-downloads { position: relative; margin-left: auto; }
+
+.result-viewer footer .download-chevron {
+  width: 15px;
+  height: 15px;
+  margin-left: 2px;
+}
+
+.result-downloads [aria-expanded="true"] .download-chevron { transform: rotate(180deg); }
+.result-downloads [aria-disabled="true"] { cursor: wait; opacity: .75; }
+
+#download-formats {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: 190px;
+  padding: 5px;
+  background: #242424;
+  border: 1px solid #444;
+  border-radius: 11px;
+  box-shadow: 0 6px 24px #0005;
+}
+
+#download-formats button {
+  width: 100%;
+  padding: 11px 10px;
+  border: none;
+  gap: 10px;
+}
+
+#download-formats button:is(:hover, :focus-visible) { background: #393939; }
+#download-formats span { margin-left: auto; color: #bcbcbc; font-size: .8rem; font-weight: 400; }
+
+@media (max-width: 385px) {
+  .result-viewer footer button { padding-inline: 8px; gap: 5px; }
+}
 
 .result-viewer :is(header, footer) svg {
   width: 18px;
