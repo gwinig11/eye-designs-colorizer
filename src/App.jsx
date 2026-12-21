@@ -5,7 +5,7 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
 import './App.css';
 import AreaEditor from './AreaEditor';
 import { savedEdit } from './editSession';
-import { logEditToAirtable, logImagesToAirtable } from './airtable';
+import { logEditToAirtable, startImageRequest } from './airtable';
 import { ResultViewer } from './ImageComparison';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -505,7 +505,10 @@ function App() {
       (instructions ? "\n\n### **SPECIAL INSTRUCTIONS**\n" + instructions : "");
 
     setIsGenerating(true);
-    batchRecord.current = null;
+    const request = startImageRequest({
+      originalImage: imagePreview, style: style.name, specialInstructions: instructions, requestStartTime
+    });
+    batchRecord.current = request.recordId;
     setErrorMsg("");
     setResultSlots(slots);
 
@@ -520,6 +523,7 @@ function App() {
             requestId: `${generationId}-v${id + 1}`
           });
           updateResultSlot(id, { status: "completed", src });
+          request.addResult(src, id + 1);
           return src;
         } catch (error) {
           updateResultSlot(id, { status: "failed" });
@@ -536,21 +540,9 @@ function App() {
           results.slice(0, index).filter((result) => result.status === "fulfilled").length
         );
         setErrorMsg(`${completed.length} of ${NUM_VARIATIONS} images completed. ${failure.reason.message}`);
-        return;
       }
-
-      batchRecord.current = logImagesToAirtable({
-        originalImage: imagePreview,
-        generatedImages: completed,
-        style: style.name,
-        specialInstructions: instructions,
-        requestStartTime,
-        requestCompletionTime: new Date().toISOString()
-      }).catch((error) => {
-        console.error("Failed to log images to Airtable:", error);
-        return null;
-      });
     } finally {
+      void request.finish();
       setIsGenerating(false);
     }
   };

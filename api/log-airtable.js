@@ -120,22 +120,6 @@ const createRecord = async (token, table, fields) => {
   return record;
 };
 
-const deleteImageRequestRecord = async (token, recordId) => {
-  const response = await fetch(
-    `${AIRTABLE_API_BASE}/${encodeURIComponent(AIRTABLE_TABLE_NAME)}/${encodeURIComponent(recordId)}`,
-    {
-      method: 'DELETE',
-      headers: airtableHeaders(token)
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(await getAirtableErrorMessage(response));
-  }
-
-  return response.json();
-};
-
 const uploadAttachment = async ({ token, recordId, field, source, filename }) => {
   const { contentType, base64 } = await sourceToAttachmentFile(source);
   const response = await fetch(
@@ -224,9 +208,30 @@ export default async function handler(req, res) {
         Style: style,
         'Special Instructions': specialInstructions,
         'Request Start Time': requestStartTime,
-        'Request Completion Time': requestCompletionTime
+        ...(requestCompletionTime && { 'Request Completion Time': requestCompletionTime })
       });
-      return res.status(200).json({ recordId: record.id });
+      return res.status(200).json({
+        recordId: record.id, finishKey: editUploadKey(token, 'request-' + record.id)
+      });
+    }
+
+    if (action === 'finish') {
+      const { recordId, finishKey, requestCompletionTime } = req.body;
+      if (!isRecordId(recordId) || !validUploadKey(token, 'request-' + recordId, finishKey)) {
+        return res.status(403).json({ error: 'Invalid or expired request.' });
+      }
+      if (!Number.isFinite(Date.parse(requestCompletionTime))) {
+        return res.status(400).json({ error: 'Invalid completion time.' });
+      }
+      const response = await fetch(
+        `${AIRTABLE_API_BASE}/${encodeURIComponent(AIRTABLE_TABLE_NAME)}/${recordId}`,
+        {
+          method: 'PATCH', headers: airtableHeaders(token),
+          body: JSON.stringify({ fields: { 'Request Completion Time': requestCompletionTime } })
+        }
+      );
+      if (!response.ok) throw new Error(await getAirtableErrorMessage(response));
+      return res.status(200).json({ ok: true });
     }
 
     if (action === 'upload') {
@@ -243,18 +248,6 @@ export default async function handler(req, res) {
         source,
         filename
       });
-
-      return res.status(200).json({ ok: true, recordId });
-    }
-
-    if (action === 'delete') {
-      const { recordId } = req.body || {};
-
-      if (!recordId) {
-        return res.status(400).json({ error: 'Missing Airtable record id.' });
-      }
-
-      await deleteImageRequestRecord(token, recordId);
 
       return res.status(200).json({ ok: true, recordId });
     }

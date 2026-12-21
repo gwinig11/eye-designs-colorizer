@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import handler from '../api/log-airtable.js';
-import { logEditToAirtable, logImagesToAirtable } from '../src/airtable.js';
+import { logEditToAirtable, startImageRequest } from '../src/airtable.js';
 
 const batchId = 'rec1234567890abcd';
 const editId = 'rec9876543210abcd';
@@ -38,11 +38,15 @@ function mockAirtable(t, failUpload = false) {
   return calls;
 }
 
-test('logs the preview in a separate record linked to its batch, even while uploads are pending', async t => {
+test('logs the preview in a separate record linked to its batch', async t => {
   const calls = mockAirtable(t);
-  const batch = logImagesToAirtable({ originalImage: src, generatedImages: [src], style: 'Soft Neutral' });
+  const request = startImageRequest({ originalImage: src, style: 'Soft Neutral' });
+  request.addResult(src, 1);
+  const batch = request.recordId;
+  await request.finish();
   await logEditToAirtable(batch, edit);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
+  assert.equal(calls.splice(3, 1)[0].method, 'PATCH');
   assert.ok(calls[0].path.endsWith('/Image Requests'));
   assert.ok(calls.slice(1, 3).every(c => c.path.endsWith('/' + batchId + '/Gallery/uploadAttachment')));
   assert.ok(calls[3].path.endsWith('/Image Edits'));
@@ -104,4 +108,38 @@ test('a previous client can still log the returned image after the field rename'
   assert.equal(res.status, 200);
   assert.equal(calls.length, 2);
   assert.ok(calls[1].path.endsWith('/fldWMhjU2vCPH5C1s/uploadAttachment'));
+});
+
+test('creates the request immediately and keeps three results when a fourth times out', async t => {
+  const calls = mockAirtable(t);
+  const request = startImageRequest({ originalImage: src, requestStartTime: '2026-12-21T15:57:37Z' });
+  assert.equal(await request.recordId, batchId);
+  assert.equal(calls[0].body.records[0].fields['Request Completion Time'], undefined);
+  for (const i of [2, 1, 3]) request.addResult(src, i);
+  await request.finish();
+  assert.deepEqual(calls.filter(c => c.body.filename).map(c => c.body.filename),
+    ['original-upload.png', 'colorized-result-2.png', 'colorized-result-1.png', 'colorized-result-3.png']);
+  const patch = calls.find(c => c.method === 'PATCH');
+  assert.ok(patch.path.endsWith('/Image Requests/' + batchId));
+  assert.ok(Date.parse(patch.body.fields['Request Completion Time']));
+});
+
+test('failed gallery uploads preserve the row, later attempts and edit link', async t => {
+  const calls = mockAirtable(t, true);
+  const request = startImageRequest({ originalImage: src });
+  request.addResult(src, 1);
+  await request.finish();
+  assert.equal(await request.recordId, batchId);
+  assert.equal(calls.filter(c => c.path.endsWith('/uploadAttachment')).length, 2);
+  assert.ok(!calls.some(c => c.method === 'DELETE'));
+  await assert.rejects(logEditToAirtable(request.recordId, edit), /503/);
+  assert.deepEqual(calls.find(c => c.path.endsWith('/Image Edits')).body.records[0].fields['Image Request'], [batchId]);
+});
+
+test('old clients cannot delete incomplete rows or change arbitrary completion times', async t => {
+  const calls = mockAirtable(t);
+  for (const action of ['delete', 'finish']) {
+    assert.ok(!(await post({action, recordId: batchId})).ok);
+  }
+  assert.equal(calls.length, 0);
 });
