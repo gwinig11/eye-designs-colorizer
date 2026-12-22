@@ -86,8 +86,7 @@ const createEditInput = (prompt, image, references, mask, selectionGuide) => ({
   resolution: RESOLUTION,
   output_format: 'png',
   background: 'opaque',
-  // Keep the image in the response instead of requiring public CDN URLs.
-  sync_mode: true
+  sync_mode: false
 });
 
 const pngBase64 = (dataUrl) => {
@@ -97,6 +96,22 @@ const pngBase64 = (dataUrl) => {
   }
   return dataUrl.slice(prefix.length);
 };
+
+// Fal stores the output for request history. Keep the existing browser
+// response format and download only from Fal, without any credentials.
+async function readPng(url) {
+  if (typeof url !== 'string' || url.startsWith('data:')) return pngBase64(url);
+  const file = new URL(url);
+  if (!/^https:\/\/v[0-9]+[a-z]*\.fal\.media$/.test(file.origin) || !file.pathname.startsWith('/files/')) {
+    throw new Error('Unexpected Fal media URL');
+  }
+  const response = await fetch(file.href, {
+    redirect: 'error', signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) throw new Error('Fal media download failed');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return pngBase64('data:image/png;base64,' + bytes.toString('base64'));
+}
 
 // Provider errors may echo input images or instructions. Only expose safe messages.
 const generationError = (err) => {
@@ -191,7 +206,6 @@ export default async function handler(req, res) {
     let lastStatus;
     const { data } = await fal.subscribe(IMAGE_MODEL, {
       input,
-      headers: { 'X-Fal-Store-IO': '0' },
       pollInterval: 1500,
       timeout: 260_000,
       startTimeout: 120,
@@ -207,7 +221,7 @@ export default async function handler(req, res) {
     });
 
     const result = {
-      image: pngBase64(data?.images?.[0]?.url),
+      image: await readPng(data?.images?.[0]?.url),
       requestId: id,
       responseId,
       completedAt: timestamp(),

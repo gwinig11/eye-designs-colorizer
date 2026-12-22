@@ -37,6 +37,7 @@ function mockQueue(t, result = { images: [{ url: image }] }) {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     requests.push({ url: new URL(url), ...init });
+    if (url.startsWith('https://v3b.fal.media/')) return new Response(Buffer.from(png, 'base64'));
     if (init.method === 'POST') return Response.json({ request_id: 'fal-request' });
     if (url.includes('/status')) return Response.json({ status: 'COMPLETED' });
     return Response.json(result);
@@ -52,7 +53,7 @@ test('submits a single opaque PNG edit and returns the existing JSON format', as
   const [submit, status, result] = calls;
   assert.equal(submit.url.href, 'https://queue.fal.run/google/nano-banana-3/edit');
   assert.equal(new Headers(submit.headers).get('authorization'), 'Key test-only-key');
-  assert.equal(new Headers(submit.headers).get('x-fal-store-io'), '0');
+  assert.equal(new Headers(submit.headers).get('x-fal-store-io'), null);
   assert.equal(status.url.pathname, '/google/nano-banana-3/requests/fal-request/status');
   assert.equal(result.url.pathname, '/google/nano-banana-3/requests/fal-request');
   const input = JSON.parse(submit.body);
@@ -65,7 +66,7 @@ test('submits a single opaque PNG edit and returns the existing JSON format', as
   assert.equal(input.num_images, 1);
   assert.equal(input.limit_generations, true);
   assert.equal(input.background, 'opaque');
-  assert.equal(input.sync_mode, true);
+  assert.equal(input.sync_mode, false);
   assert.equal(res.data.image, png);
   assert.equal(res.data.requestId, body.requestId);
   assert.equal(res.data.responseId, 'fal-request');
@@ -102,7 +103,7 @@ test('rejects missing credentials, invalid sources and wrong methods before bill
   assert.equal(calls.length, 0);
 });
 
-test('fails cleanly when the result has no inline PNG', async (t) => {
+test('fails cleanly when the result has no PNG', async (t) => {
   mockQueue(t, { images: [] });
   const res = await invoke({ ...body, stream: true });
   assert.deepEqual(res.events.map(e => e.type), ['started', 'error']);
@@ -233,4 +234,25 @@ test('rejects invalid or mismatched masks without falling back to an unmasked re
     assert.equal(res.code, 400);
   }
   assert.equal(calls.length, 0);
+});
+
+test('downloads hosted Fal PNGs without forwarding credentials for both generation and edits', async t => {
+  const url = 'https://v3b.fal.media/files/b/example/test.png';
+  const calls = mockQueue(t, { images: [{ url }] });
+  for (const payload of [body, { ...body, mask: image, originalImage: image }]) {
+    const res = await invoke(payload);
+    assert.equal(res.data.image, png);
+    const [submit, , , download] = calls.splice(0);
+    assert.equal(JSON.parse(submit.body).sync_mode, false);
+    assert.equal(new Headers(submit.headers).has('x-fal-store-io'), false);
+    assert.equal(download.url.href, url);
+    assert.equal(new Headers(download.headers).has('authorization'), false);
+    assert.equal(download.redirect, 'error');
+  }
+});
+
+test('does not fetch untrusted result URLs', async t => {
+  const calls = mockQueue(t, { images: [{ url: 'https://v3b.fal.media.example.org/files/test.png' }] });
+  assert.equal((await invoke(body)).code, 502);
+  assert.equal(calls.length, 3);
 });

@@ -2,6 +2,10 @@
 
 The app colorizes an image or the first page of a PDF with [Nano Banana 3 Edit on fal.ai](https://fal.ai/models/google/nano-banana-3/edit/api). Each Colorize click submits four separate 2K requests with high reasoning. Targeted AI edits and refinements use medium reasoning at the same resolution. Each finished PNG appears in its own card. Aspen Quick Ship also sends the two bundled material references, after the original image.
 
+## Fal request history
+
+The app uses Fal's default request history and hosted PNG outputs for new generations and AI edits. Fal may retain prompts, floorplans and reference images. Anyone with a generated file URL can view it until expiration. The server downloads the PNG for the browser. Airtable stores its own copies separately. Local wall color changes do not call Fal.
+
 ## Edit a result
 
 Choose **Edit area** below a result or in Compare. Use Brush to mark one or more regions. The brush starts at 60 pixels. Erase, Undo and Clear adjust the selection. Drag the zoom slider from 1× to 4× and use Pan for small details. Double-click the slider to fit the image.
