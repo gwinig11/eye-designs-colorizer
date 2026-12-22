@@ -26,9 +26,9 @@ Your editable session lasts until a refresh or a new batch. Download the result 
 
 With Airtable configured, **Image Requests** gets a row when Colorize starts. Gallery stores the original once and each successful result in completion order. Filenames identify the variation number. Large gallery copies are compressed to JPEG with a maximum long edge of 2048 pixels. The app records the completion time when all variations have finished or failed. A missing attachment leaves the row intact. **Image Edits** records each successful edit preview, including follow-ups, local wall color matches and previews the user discards. Comparing, keeping or restoring a version adds no rows.
 
-Each row shows the latest user prompt alongside **Before** (the selected version used as input) and **After** (the finished preview). A follow-up uses the specific version being refined, even when the user goes back to an earlier preview. Each row also includes the time, edit type, result number and a link to the original request when the batch logged successfully.
+Each row shows the latest user prompt alongside **Before** (the selected version used as input) and **After** (the finished preview). A follow-up uses the specific version being refined, even when the user goes back to an earlier preview. Each row also includes the time, edit type, result number and a link to the original Image Request. If the original save failed, the app checks for the exact start timestamp, style and instructions before retrying creation. If the request cannot be resolved, the app logs an error in the browser console and skips the edit row to avoid an unlinked record.
 
-The two images upload separately in the background. A failed upload or closing the tab before logging completes can leave an attachment missing. Large PNGs may be converted to JPEG for Airtable only. The user's download stays in PNG format.
+The app saves the linked edit row before preparing either image. The two images are then prepared and uploaded independently in the background. A failed upload or closing the tab before logging completes can leave an attachment missing. Large PNGs may be converted to JPEG for Airtable only. The user's download stays in PNG format.
 
 ## Local setup
 

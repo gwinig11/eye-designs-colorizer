@@ -315,7 +315,6 @@ function App() {
   const [stylePreviewIndex, setStylePreviewIndex] = useState(null);
   const [showUploadPreview, setShowUploadPreview] = useState(false);
   const fileInputRef = useRef(null);
-  const batchRecord = useRef(null);
 
   const resultImages = useMemo(
     () => resultSlots.filter((slot) => slot.src).map((slot) => slot.src),
@@ -509,9 +508,8 @@ function App() {
     const request = startImageRequest({
       originalImage: imagePreview, style: style.name, specialInstructions: instructions, requestStartTime
     });
-    batchRecord.current = request.recordId;
     setErrorMsg("");
-    setResultSlots(slots);
+    setResultSlots(slots.map(slot => ({ ...slot, getRecordId: request.getRecordId })));
 
     try {
       // fal queues and retries requests. Resubmitting in the browser could bill twice.
@@ -914,7 +912,7 @@ function App() {
         {editIndex !== null && (
           <AreaEditor slot={resultSlots[editIndex]} index={editIndex} generate={generateVariation}
             onEditComplete={edit => {
-              logEditToAirtable(batchRecord.current, edit)
+              logEditToAirtable(resultSlots[editIndex].getRecordId(), edit)
                 .catch(error => console.error('Failed to log edit to Airtable:', error));
             }}
             onClose={() => setEditIndex(null)}

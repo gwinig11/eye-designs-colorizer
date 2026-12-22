@@ -4,7 +4,7 @@ const postAirtableLogAction = async (payload) => {
     headers: {
       'Content-Type': 'application/json'
     },
-    keepalive: payload.action === 'create' || payload.action === 'finish',
+    keepalive: ['create', 'finish', 'createEdit'].includes(payload.action),
     body: JSON.stringify(payload)
   });
 
@@ -20,17 +20,26 @@ const postAirtableLogAction = async (payload) => {
 // Save the row independently of generation and attachment failures. Each batch
 // owns its queue so a new request cannot redirect an earlier upload.
 export function startImageRequest({ originalImage, style, specialInstructions, requestStartTime }) {
-  const created = postAirtableLogAction({
-    action: 'create', style, specialInstructions, requestStartTime
-  }).catch(error => {
-    console.error('Failed to create Airtable request:', error);
-    return null;
-  });
+  const details = { action: 'create', style, specialInstructions, requestStartTime };
+  let pending;
+  let recover = false;
+  // Share each attempt across gallery uploads, completion and all edits.
+  // A lost response can mean Airtable already has the original row.
+  function getRecord() {
+    pending ??= postAirtableLogAction({ ...details, recover }).then(record => {
+      if (!record?.recordId) throw new Error('Missing Airtable request ID.');
+      return record;
+    }).catch(error => {
+      pending = null;
+      recover = true;
+      throw error;
+    });
+    return pending;
+  }
   let uploads = Promise.resolve();
   function enqueue(image, name) {
     uploads = uploads.then(async () => {
-      const record = await created;
-      if (!record) return;
+      const record = await getRecord();
       const source = await monitoringImage(image, true);
       const ext = source.startsWith('data:image/jpeg;') ? 'jpg' :
         source.startsWith('data:image/webp;') ? 'webp' : 'png';
@@ -41,13 +50,16 @@ export function startImageRequest({ originalImage, style, specialInstructions, r
   }
   enqueue(originalImage, 'original-upload');
   return {
-    recordId: created.then(record => record?.recordId ?? null),
+    async getRecordId() { return (await getRecord()).recordId; },
     addResult(image, number) { enqueue(image, 'colorized-result-' + number); },
     async finish() {
       const requestCompletionTime = new Date().toISOString();
-      const record = await created;
-      if (!record) return;
       await uploads;
+      const record = await getRecord().catch(error => {
+        console.error('Failed to save Airtable request:', error);
+        return null;
+      });
+      if (!record?.finishKey) return;
       await postAirtableLogAction({ action: 'finish', ...record, requestCompletionTime })
         .catch(error => console.error('Failed to save Airtable completion time:', error));
     }
@@ -81,17 +93,16 @@ async function monitoringImage(src, gallery = false) {
 }
 
 export async function logEditToAirtable(batchRecord, { prompt, beforeSrc, src, resultNumber, followUp }) {
-  // The original batch may still be uploading while the first edit finishes.
-  const [batchId, before, after] = await Promise.all([
-    batchRecord, monitoringImage(beforeSrc), monitoringImage(src)
-  ]);
+  const batchId = await batchRecord;
+  if (!batchId) throw new Error('Missing original image request.');
   const { recordId, uploadKey } = await postAirtableLogAction({
     action: 'createEdit', batchId, prompt, resultNumber, followUp
   });
-  // Each full-size image gets its own request and the same edit record.
-  await Promise.all([
-    postAirtableLogAction({ action: 'editImage', recordId, uploadKey, side: 'before', source: before }),
-    postAirtableLogAction({ action: 'editImage', recordId, uploadKey, side: 'after', source: after })
-  ]);
+  // Prepare each side independently, only after the linked row exists.
+  async function upload(side, image) {
+    const source = await monitoringImage(image);
+    await postAirtableLogAction({ action: 'editImage', recordId, uploadKey, side, source });
+  }
+  await Promise.all([upload('before', beforeSrc), upload('after', src)]);
   return recordId;
 }

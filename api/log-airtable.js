@@ -174,7 +174,7 @@ export default async function handler(req, res) {
       if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
           !Number.isInteger(resultNumber) || resultNumber < 1 || resultNumber > 4 ||
           typeof followUp !== 'boolean' ||
-          (batchId != null && !isRecordId(batchId)) ||
+          ((action === 'createEdit' || batchId != null) && !isRecordId(batchId)) ||
           (action === 'edit' && !isEditImage(source))) {
         return res.status(400).json({ error: 'Invalid edit details or image.' });
       }
@@ -204,6 +204,27 @@ export default async function handler(req, res) {
         requestStartTime = '',
         requestCompletionTime = ''
       } = req.body || {};
+      if (req.body.recover) {
+        if (typeof requestStartTime !== 'string' || !Number.isFinite(Date.parse(requestStartTime)) ||
+            new Date(requestStartTime).toISOString() !== requestStartTime) {
+          return res.status(400).json({ error: 'Invalid request start time.' });
+        }
+        const query = new URLSearchParams({
+          filterByFormula: `IS_SAME({Request Start Time}, DATETIME_PARSE('${requestStartTime}'), 'second')`
+        });
+        for (const field of ['Request Start Time', 'Style', 'Special Instructions']) query.append('fields[]', field);
+        const response = await fetch(`${AIRTABLE_API_BASE}/${encodeURIComponent(AIRTABLE_TABLE_NAME)}?${query}`, {
+          headers: airtableHeaders(token)
+        });
+        if (!response.ok) throw new Error(await getAirtableErrorMessage(response));
+        const { records } = await response.json();
+        const matches = records.filter(({ fields }) =>
+          fields['Request Start Time'] === requestStartTime &&
+          (fields.Style || '') === style && (fields['Special Instructions'] || '') === specialInstructions);
+        if (matches.length > 1) return res.status(409).json({ error: 'Ambiguous image request.' });
+        // A recovered link does not grant permission to change an existing row.
+        if (matches.length) return res.status(200).json({ recordId: matches[0].id });
+      }
       const record = await createRecord(token, AIRTABLE_TABLE_NAME, {
         Style: style,
         'Special Instructions': specialInstructions,

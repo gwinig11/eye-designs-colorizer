@@ -259,7 +259,7 @@ export default function AreaEditor({ slot, index, generate, onEditComplete, onSa
       // Log the finished composite once, before the user can keep or discard it.
       onEditComplete?.({
         prompt: instructions.trim(), beforeSrc: next.beforeSrc, src: next.src,
-        resultNumber: index + 1, followUp: Boolean(previous)
+        resultNumber: slot.id + 1, followUp: Boolean(previous)
       });
     } catch (err) {
       setError(err.message || 'Edit failed. Try again.');
