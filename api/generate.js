@@ -48,7 +48,10 @@ function pngDimensions(url) {
   return width && height ? `${width}x${height}` : null;
 }
 
-const LOCAL_EDIT_INSTRUCTIONS = `Edit only the requested feature within the masked area of Image 1, the current colorized result. Image 1 is the only canvas. Preserve everything else, including prior edits, even inside the mask. For a wall recolor, change only the wall finish. Keep its shadows, lettering, furniture in front of it and surrounding flooring intact. Return the complete edited Image 1 with the same framing, proportions and dimensions.`;
+const LOCAL_EDIT_INSTRUCTIONS = `Edit only the requested feature within the masked area of Image 1, the current colorized result. Image 1 is the only canvas. Preserve everything else, including prior edits, even inside the mask.
+Always preserve the original linework in Image 1, even inside the edited feature. Keep every outline, seam and fine detail in place with its existing weight, color and sharpness. Apply changes beneath the lines without covering, softening or redrawing them.
+Match the surrounding rendering style in Image 1 so the edit blends in seamlessly. Follow the existing texture scale, lighting, shading and level of detail, with no visible mask edges or halos.
+For a wall recolor, change only the wall finish. Keep its shadows, lettering, furniture in front of it and surrounding flooring intact. Return the complete edited Image 1 with the same framing, proportions and dimensions.`;
 
 const DRAWING_REFERENCE_INSTRUCTIONS = `Always inspect Image 2, the original drawing, for the target's shape, position, proportions, boundaries, perspective, linework and physical lettering. Match these details exactly. For patterned surfaces, follow each drawn seam, tile size, spacing and hatch direction, including alternating carpet tiles. "Original" refers to Image 2. It may contain color. When asked to match its color, apply the visible hue of the corresponding fill or colored hatching to the requested surface in Image 1, preserving its rendered texture and lighting. Never paste drawing pixels, white paper, construction notes or dimension lines into the result. Keep all unrelated surfaces fully colorized.`;
 

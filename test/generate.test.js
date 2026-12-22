@@ -144,6 +144,8 @@ test('requires an exact match to the drawing even when the user only requests a 
   assert.equal(input.mask_url, image);
   assert.equal(input.prompt, prompt);
   assert.match(input.system_prompt, /masked area of Image 1/);
+  assert.match(input.system_prompt, /Always preserve the original linework in Image 1/);
+  assert.match(input.system_prompt, /Match the surrounding rendering style in Image 1/);
   assert.match(input.system_prompt, /Always inspect Image 2, the original drawing/);
   assert.match(input.system_prompt, /visible hue/);
   assert.match(input.system_prompt, /Never paste/);
